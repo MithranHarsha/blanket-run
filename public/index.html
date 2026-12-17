@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blanket Run</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script>
+tailwind.config = { theme: { extend: {
+  fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+  colors: { ink: '#1F2430', paper: '#F7F5F0', line: '#E7E2D8', mute: '#6B7280',
+            accent: { DEFAULT: '#B45309', dark: '#92400E', soft: '#FEF3E2' },
+            ok: { DEFAULT: '#2F7D52', soft: '#E6F3EB' }, bad: { DEFAULT: '#B3382C', soft: '#FBE9E6' } } } } };
+</script>
+<style>
+  body { font-feature-settings: "cv11", "ss01"; }
+  button, input, select { transition: background-color .15s, border-color .15s, color .15s; }
+  input:focus, select:focus { outline: 2px solid #B45309; outline-offset: 1px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body class="bg-paper text-ink font-sans antialiased min-h-screen">
+
+<!-- Header (static, never re-rendered so typing is not interrupted) -->
+<header class="border-b border-line bg-white">
+  <div class="max-w-5xl mx-auto px-5 py-3 flex flex-wrap items-center gap-x-6 gap-y-3">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-lg bg-accent text-white grid place-items-center"><i data-lucide="package-open" class="w-5 h-5"></i></div>
+      <div>
+        <div class="font-semibold leading-none">Blanket Run</div>
+        <div class="text-xs text-mute mt-1 flex items-center gap-1.5"><span id="live" class="w-1.5 h-1.5 rounded-full bg-gray-300"></span><span id="liveText">Connecting</span></div>
+      </div>
+    </div>
+    <nav class="flex gap-1 bg-paper p-1 rounded-lg border border-line" role="tablist">
+      <button data-role="volunteer" class="role px-3.5 py-1.5 rounded-md text-sm font-medium">Volunteer</button>
+      <button data-role="coordinator" class="role px-3.5 py-1.5 rounded-md text-sm font-medium">Coordinator</button>
+    </nav>
+    <label id="nameBox" class="ml-auto flex items-center gap-2 text-sm">
+      <span class="text-mute">Your name</span>
+      <input id="name" maxlength="24" placeholder="e.g. Asha" class="w-36 rounded-lg border border-line px-3 py-1.5 bg-white">
+    </label>
+  </div>
+</header>
+
+<div id="banner" class="max-w-5xl mx-auto px-5 mt-4 hidden"></div>
+<main id="main" class="max-w-5xl mx-auto px-5 py-6"></main>
+
+<script>
+// ---------- tiny helpers ----------
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const LABEL = { blankets: 'blankets', jackets: 'jackets' };
+const ICON = { blankets: 'bed-double', jackets: 'shirt' };
+const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+
+let S = null;                                  // latest server snapshot
+let role = store.get('br-role', 'volunteer');
+let name = store.get('br-name', '');
+let pendingRender = false, bannerTimer;
+
+// ---------- API ----------
+async function api(method, url, body) {
+  try {
+    const r = await fetch('/api' + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) { say(data.error || 'Request failed', 'bad'); await load(); return null; }
+    return data;
+  } catch { say('Cannot reach the server.', 'bad'); return null; }
+}
+async function load() { S = await (await fetch('/api/state')).json(); render(); }
+
+function say(text, kind = 'ok') {
+  const b = $('#banner');
+  const cls = kind === 'bad' ? 'bg-bad-soft text-bad border-bad/30' : 'bg-ok-soft text-ok border-ok/30';
+  b.innerHTML = `<div class="border ${cls} rounded-lg px-4 py-2.5 text-sm font-medium">${esc(text)}</div>`;
+  b.classList.remove('hidden');
+  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.add('hidden'), 4500);
+}
+
+// ---------- live updates ----------
+function connect() {
+  const es = new EventSource('/api/events');
+  es.onopen = () => { $('#live').className = 'w-1.5 h-1.5 rounded-full bg-ok'; $('#liveText').textContent = 'Live'; load(); };
+  es.addEventListener('change', load);
+  es.onerror = () => { $('#live').className = 'w-1.5 h-1.5 rounded-full bg-gray-300'; $('#liveText').textContent = 'Reconnecting'; };
+}
+
+// ---------- views ----------
+const card = (inner, extra = '') => `<section class="bg-white border border-line rounded-xl ${extra}">${inner}</section>`;
+const h2 = (t, sub = '') => `<div class="px-5 pt-4 pb-3"><h2 class="font-semibold">${t}</h2>${sub ? `<p class="text-sm text-mute mt-0.5">${sub}</p>` : ''}</div>`;
+const pill = (t, cls) => `<span class="text-xs font-medium px-2 py-0.5 rounded-full ${cls}">${t}</span>`;
+
+function stats() {
+  const waiting = S.bundles.filter(b => b.status === 'AVAILABLE').reduce((n, b) => n + b.qty, 0);
+  const road = S.runs.reduce((n, r) => n + r.qty, 0);
+  const cell = (label, v) => `<div class="flex-1 px-5 py-3"><div class="text-2xl font-semibold tabular-nums">${v}</div><div class="text-sm text-mute">${label}</div></div>`;
+  return card(`<div class="flex divide-x divide-line">${cell('Waiting for pickup', waiting)}${cell('On the road', road)}${cell('Delivered', S.delivered.q)}</div>`, 'mb-6');
+}
+
+function needBar(n) {
+  if (!n.original) return '<div class="h-1.5 mt-1.5"></div>';
+  const done = Math.min(100, Math.round((1 - n.qty / n.original) * 100));
+  return `<div class="h-1.5 rounded-full bg-line mt-1.5 overflow-hidden"><div class="h-full bg-accent" style="width:${done}%"></div></div>`;
+}
+
+function sheltersCard(editable) {
+  const rows = S.shelters.map(s => {
+    const cols = ['blankets', 'jackets'].map(t => {
+      const n = s.needs[t];
+      const ctrl = editable ? `
+        <div class="flex items-center gap-1.5 mt-1">
+          <button data-act="need" data-id="${s.id}" data-type="${t}" data-to="${Math.max(0, n.qty - 5)}" class="w-7 h-7 rounded-md border border-line hover:border-accent" aria-label="Decrease ${t}">−</button>
+          <input data-act="needset" data-id="${s.id}" data-type="${t}" type="number" min="0" value="${n.qty}" class="w-16 text-center rounded-md border border-line py-1 tabular-nums" aria-label="${s.name} ${t} needed">
+          <button data-act="need" data-id="${s.id}" data-type="${t}" data-to="${n.qty + 5}" class="w-7 h-7 rounded-md border border-line hover:border-accent" aria-label="Increase ${t}">+</button>
+        </div>` : `<div class="text-lg font-semibold tabular-nums mt-0.5">${n.qty} <span class="text-sm font-normal text-mute">needed</span></div>`;
+      return `<div class="flex-1 min-w-[9rem]">
+        <div class="text-sm text-mute flex items-center gap-1.5"><i data-lucide="${ICON[t]}" class="w-4 h-4"></i>${LABEL[t]}</div>
+        ${ctrl}${needBar(n)}
+        <div class="text-xs text-mute mt-1">${n.onTheWay ? n.onTheWay + ' on the way' : '&nbsp;'}</div></div>`;
+    }).join('');
+    return `<div class="px-5 py-4 border-t border-line"><div class="flex items-center gap-2 mb-2"><span class="font-medium">${esc(s.name)}</span>${s.urgent ? pill('Urgent', 'bg-accent-soft text-accent') : ''}</div><div class="flex flex-wrap gap-4">${cols}</div></div>`;
+  }).join('');
+  return card(h2('Shelter requests', editable ? 'Change a number and every volunteer on the road is told right away.' : 'What each shelter has asked for.') + rows);
+}
+
+function volunteerView() {
+  const mine = S.runs.find(r => r.volunteer === name.trim());
+  const ready = name.trim().length > 0;
+  let runCard;
+  if (!ready) {
+    runCard = card(`<div class="p-5 text-sm"><div class="font-semibold mb-1">Enter your name to start</div><span class="text-mute">Use the box at the top right. It is how the app knows which pickups are yours.</span></div>`, 'mb-6');
+  } else if (mine) {
+    const dest = mine.shelterName;
+    const alert = mine.alert ? `
+      <div class="m-5 mb-0 rounded-lg border border-accent/40 bg-accent-soft p-4 text-sm">
+        <div class="font-semibold flex items-center gap-2"><i data-lucide="triangle-alert" class="w-4 h-4"></i>${esc(mine.alert.from)} no longer needs these ${LABEL[mine.type]}</div>
+        <div class="mt-1 text-ink/80">${mine.alert.altName ? `${esc(mine.alert.altName)} still needs them.` : 'No other shelter needs them right now. You can return the bundle so someone else can use it.'}</div>
+        <div class="mt-3 flex gap-2 flex-wrap">${mine.alert.altName ? `<button data-act="reroute" data-id="${mine.id}" class="px-3.5 py-2 rounded-lg bg-accent hover:bg-accent-dark text-white font-medium">Go to ${esc(mine.alert.altName)}</button>` : ''}
+        <button data-act="release" data-id="${mine.id}" class="px-3.5 py-2 rounded-lg border border-line bg-white hover:border-accent font-medium">Return bundle</button></div></div>` : '';
+    runCard = card(`
+      ${h2('Your run', 'One bundle at a time.')}
+      ${alert}
+      <div class="p-5 flex flex-col sm:flex-row gap-5 sm:items-center">
+        <div class="flex-1 space-y-3 text-sm">
+          <div class="flex gap-3"><span class="w-6 h-6 rounded-full bg-paper border border-line grid place-items-center text-xs font-semibold">1</span><div><div class="text-mute">Pick up</div><div class="font-medium">${mine.qty} ${LABEL[mine.type]} at ${esc(mine.point)}</div></div></div>
+          <div class="flex gap-3"><span class="w-6 h-6 rounded-full bg-paper border border-line grid place-items-center text-xs font-semibold">2</span><div><div class="text-mute">Deliver to</div><div class="font-medium">${dest ? esc(dest) : 'Waiting for a shelter that needs this'}</div></div></div>
+        </div>
+        <div class="flex gap-2 flex-wrap">
+          <button data-act="deliver" data-id="${mine.id}" ${dest && !mine.alert ? '' : 'disabled'} class="px-4 py-2.5 rounded-lg bg-accent hover:bg-accent-dark text-white font-medium disabled:opacity-40 disabled:cursor-not-allowed">Mark delivered</button>
+          <button data-act="release" data-id="${mine.id}" class="px-4 py-2.5 rounded-lg border border-line hover:border-accent font-medium">Can't make it</button>
+        </div>
+      </div>`, 'mb-6');
+  } else {
+    runCard = '';
+  }
+
+  const open = S.bundles.filter(b => b.status !== 'DELIVERED');
+  const points = [...new Set(open.map(b => b.point))];
+  const list = points.length ? points.map(p => `
+    <div class="border-t border-line">
+      <div class="px-5 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-mute flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5"></i>${esc(p)}</div>
+      ${open.filter(b => b.point === p).map(b => {
+        const free = b.status === 'AVAILABLE';
+        const btn = free
+          ? `<button data-act="claim" data-id="${b.id}" ${ready && !mine ? '' : 'disabled'} class="px-3.5 py-1.5 rounded-lg bg-accent hover:bg-accent-dark text-white text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed">Claim</button>`
+          : `<span class="text-sm text-mute">${b.claimed_by === name.trim() ? 'Yours' : 'With ' + esc(b.claimed_by)}</span>`;
+        return `<div class="px-5 py-2.5 flex items-center gap-3 ${free ? '' : 'opacity-60'}"><i data-lucide="${ICON[b.type]}" class="w-5 h-5 text-mute"></i><div class="flex-1 font-medium">${b.qty} ${LABEL[b.type]}</div>${btn}</div>`;
+      }).join('')}
+    </div>`).join('') : `<div class="px-5 py-6 text-sm text-mute border-t border-line">Nothing waiting right now. New donations appear here live.</div>`;
+
+  return stats() + runCard + `<div class="grid md:grid-cols-5 gap-6 items-start">
+    <div class="md:col-span-3">${card(h2('Pickups waiting', 'Claim one and it is yours. If someone taps at the same moment, the first one wins.') + list)}</div>
+    <div class="md:col-span-2">${sheltersCard(false)}</div></div>`;
+}
+
+function coordinatorView() {
+  const points = [...new Set(S.bundles.map(b => b.point))];
+  const field = 'rounded-lg border border-line px-3 py-2 bg-white w-full';
+  const lbl = t => `<span class="text-sm text-mute block mb-1">${t}</span>`;
+  const donate = card(h2('Log a donation', 'A bundle becomes available to volunteers straight away.') + `
+    <form id="donateForm" class="px-5 pb-5 grid grid-cols-2 gap-3">
+      <label class="col-span-2">${lbl('Collection point')}<input name="point" list="pts" required maxlength="40" class="${field}" placeholder="e.g. School Gate"><datalist id="pts">${points.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>
+      <label>${lbl('Type')}<select name="type" class="${field}"><option value="blankets">Blankets</option><option value="jackets">Jackets</option></select></label>
+      <label>${lbl('How many')}<input name="qty" type="number" min="1" max="500" required class="${field}" value="10"></label>
+      <button class="col-span-2 px-4 py-2.5 rounded-lg bg-accent hover:bg-accent-dark text-white font-medium">Add bundle</button>
+    </form>`);
+  const addShelter = card(h2('Add a shelter') + `
+    <form id="shelterForm" class="px-5 pb-5 grid grid-cols-2 gap-3">
+      <label class="col-span-2">${lbl('Name')}<input name="name" required maxlength="40" class="${field}"></label>
+      <label>${lbl('Blankets needed')}<input name="blankets" type="number" min="0" class="${field}" value="0"></label>
+      <label>${lbl('Jackets needed')}<input name="jackets" type="number" min="0" class="${field}" value="0"></label>
+      <label class="col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" name="urgent" class="w-4 h-4 accent-[#B45309]"> Mark as urgent</label>
+      <button class="col-span-2 px-4 py-2.5 rounded-lg border border-line hover:border-accent font-medium">Add shelter</button>
+    </form>`);
+  const dot = { ok: 'bg-ok', reject: 'bg-bad', alert: 'bg-accent', info: 'bg-gray-300' };
+  const feed = card(h2('Activity') + (S.activity.map(a => {
+    const t = new Date(a.ts.replace(' ', 'T') + 'Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return `<div class="px-5 py-2 border-t border-line flex gap-3 text-sm"><span class="w-1.5 h-1.5 rounded-full mt-2 shrink-0 ${dot[a.kind] || dot.info}"></span><span class="flex-1">${esc(a.msg)}</span><span class="text-mute tabular-nums">${t}</span></div>`;
+  }).join('') || '<div class="px-5 py-4 text-sm text-mute border-t border-line">No activity yet.</div>'));
+
+  const runs = card(h2('Volunteers on the road') + (S.runs.length ? S.runs.map(r => `
+    <div class="px-5 py-2.5 border-t border-line text-sm flex items-center gap-3"><i data-lucide="${ICON[r.type]}" class="w-4 h-4 text-mute"></i><span class="flex-1"><b>${esc(r.volunteer)}</b> · ${r.qty} ${LABEL[r.type]} → ${r.shelterName ? esc(r.shelterName) : 'no destination'}</span>${r.alert ? pill('Alerted', 'bg-accent-soft text-accent') : ''}</div>`).join('')
+    : '<div class="px-5 py-4 text-sm text-mute border-t border-line">Nobody is out right now.</div>'));
+
+  return stats() + `<div class="grid md:grid-cols-2 gap-6 items-start">
+    <div class="space-y-6">${sheltersCard(true)}${runs}</div>
+    <div class="space-y-6">${donate}${addShelter}${feed}
+      <button data-act="reset" class="text-sm text-mute underline underline-offset-2 hover:text-ink">Reset demo data</button></div></div>`;
+}
+
+function render() {
+  if (!S) return;
+  const ae = document.activeElement;
+  if (ae && $('#main').contains(ae) && /INPUT|SELECT/.test(ae.tagName)) { pendingRender = true; return; } // do not wipe what someone is typing
+  pendingRender = false;
+  document.querySelectorAll('.role').forEach(b => {
+    const on = b.dataset.role === role;
+    b.className = 'role px-3.5 py-1.5 rounded-md text-sm font-medium ' + (on ? 'bg-white border border-line shadow-sm' : 'text-mute hover:text-ink');
+  });
+  $('#nameBox').style.display = role === 'volunteer' ? '' : 'none';
+  $('#main').innerHTML = role === 'volunteer' ? volunteerView() : coordinatorView();
+  lucide.createIcons();
+}
+
+// ---------- events ----------
+document.addEventListener('click', async e => {
+  const rb = e.target.closest('.role');
+  if (rb) { role = rb.dataset.role; store.set('br-role', role); $('#banner').classList.add('hidden'); return render(); }
+  const el = e.target.closest('[data-act]'); if (!el || el.tagName === 'INPUT') return;
+  const { act, id } = el.dataset, v = { volunteer: name.trim() };
+  if (act === 'claim') { const r = await api('POST', `/bundles/${id}/claim`, v); if (r) say('Claimed. Head to the pickup point.'); }
+  else if (act === 'deliver') { const r = await api('POST', `/runs/${id}/deliver`, v); if (r) say('Delivered. Thank you!'); }
+  else if (act === 'reroute') { const r = await api('POST', `/runs/${id}/reroute`, v); if (r) say('Route updated.'); }
+  else if (act === 'release') { const r = await api('POST', `/runs/${id}/release`, v); if (r) say('Bundle returned to the pool.'); }
+  else if (act === 'need') await api('PUT', `/shelters/${id}/needs`, { type: el.dataset.type, qty: +el.dataset.to });
+  else if (act === 'reset' && confirm('Reset all demo data?')) { await api('POST', '/reset'); say('Demo data reset.'); }
+});
+document.addEventListener('change', async e => {
+  const el = e.target;
+  if (el.dataset && el.dataset.act === 'needset') { el.blur(); await api('PUT', `/shelters/${el.dataset.id}/needs`, { type: el.dataset.type, qty: Math.max(0, +el.value || 0) }); }
+});
+document.addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, d = Object.fromEntries(new FormData(f));
+  if (f.id === 'donateForm') { const r = await api('POST', '/bundles', d); if (r) say('Bundle added.'); }
+  if (f.id === 'shelterForm') { d.urgent = !!d.urgent; const r = await api('POST', '/shelters', d); if (r) say('Shelter added.'); }
+  document.activeElement && document.activeElement.blur();
+  if (pendingRender) render();
+});
+document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender) render(); }, 50));
+$('#name').value = name;
+$('#name').addEventListener('input', e => { name = e.target.value; store.set('br-name', name); });
+$('#name').addEventListener('change', () => { pendingRender = false; render(); });
+
+lucide.createIcons();
+connect();
+</script>
+</body>
+</html>
