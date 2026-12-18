@@ -1,0 +1,7 @@
+{
+  "app": "npx tsx bin/blanket-run.ts",
+  "watch": {
+    "include": ["bin/**", "lib/**", "lambda/**"]
+  },
+  "context": {}
+}
