@@ -10,7 +10,7 @@ npm start          # http://localhost:3000
 npm test           # backend tests, including 20 simultaneous claims
 ```
 
-Needs Node 18+ (tested on 22) and an internet connection in the browser (Tailwind, Inter and Lucide load from CDNs).
+Needs Node 18+ (tested on 22) and an internet connection in the browser (Tailwind, the Anek font and Lucide load from CDNs).
 
 Open the app in two browser windows, enter a different name in each (Volunteer tab), and try:
 

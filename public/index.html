@@ -2,65 +2,340 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ECEFF4">
 <title>Blanket Run</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,300..800&family=Anek+Devanagari:wdth,wght@75..125,400..700&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
 <script>
 tailwind.config = { theme: { extend: {
-  fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
-  colors: { ink: '#1F2430', paper: '#F7F5F0', line: '#E7E2D8', mute: '#6B7280',
-            accent: { DEFAULT: '#B45309', dark: '#92400E', soft: '#FEF3E2' },
-            ok: { DEFAULT: '#2F7D52', soft: '#E6F3EB' }, bad: { DEFAULT: '#B3382C', soft: '#FBE9E6' } } } } };
+  fontFamily: { sans: ['"Anek Latin"', '"Anek Devanagari"', 'system-ui', 'sans-serif'] },
+  colors: {
+    night: { DEFAULT: '#17213A', 2: '#22304F' },
+    fog: '#ECEFF4', line: '#D8DDE6', mute: '#5A6378',
+    marigold: { DEFAULT: '#F4A51C', hover: '#E8950A', deep: '#8F5300', soft: '#FDF1DA' },
+    moss: { DEFAULT: '#2F7A57', soft: '#E3F2EA' },
+    brick: { DEFAULT: '#B8361F', soft: '#FBE6E1' } } } } };
 </script>
 <style>
-  body { font-feature-settings: "cv11", "ss01"; }
-  button, input, select { transition: background-color .15s, border-color .15s, color .15s; }
-  input:focus, select:focus { outline: 2px solid #B45309; outline-offset: 1px; }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  /* Night navy for the cold, marigold for the warmth being delivered. */
+  :root { --night: #17213A; --fog: #ECEFF4; --line: #D8DDE6; --rule: #E6E9EF; --mute: #5A6378;
+          --gold: #F4A51C; --gold-deep: #8F5300; --gold-soft: #FDF1DA; --moss: #2F7A57; --brick: #B8361F;
+          --ease: cubic-bezier(.2, .8, .2, 1); color-scheme: light; }
+  html { -webkit-tap-highlight-color: transparent; }
+  body { font-size: 16px; }
+  .wide { font-stretch: 116%; letter-spacing: -0.01em; }
+  .num { font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--night); outline-offset: 2px; }
+  .ticket :focus-visible { outline-color: var(--gold); }
+  input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  input[type=number] { -moz-appearance: textfield; }
+
+  /* Header */
+  .seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 3px; background: #fff; border: 1px solid var(--line); border-radius: 999px; }
+  .seg-thumb { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 999px; background: var(--night); transition: transform .35s var(--ease); }
+  .seg[data-on="coordinator"] .seg-thumb { transform: translateX(100%); }
+  .role { position: relative; z-index: 1; padding: 6px 14px; border-radius: 999px; font-weight: 500; font-size: .9375rem; color: var(--mute); transition: color .2s; }
+  .role[aria-selected="true"] { color: #fff; }
+  @media (max-width: 420px) { .role { padding: 6px 11px; font-size: .875rem; } }
+  .live { display: inline-flex; align-items: center; gap: 6px; font-size: .8125rem; color: var(--mute); }
+  .dot { position: relative; width: 7px; height: 7px; border-radius: 50%; background: #A7AFBF; }
+  .dot[data-on="true"] { background: var(--moss); }
+  .dot.ping::after { content: ''; position: absolute; inset: -1px; border-radius: 50%; border: 2px solid var(--moss); animation: ping .9s ease-out forwards; }
+  @keyframes ping { from { transform: scale(1); opacity: .8; } to { transform: scale(3.4); opacity: 0; } }
+  .namechip { display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; background: #fff; border: 1px solid var(--line); border-radius: 999px; cursor: text; }
+  .namechip:focus-within { outline: 2px solid var(--night); outline-offset: 2px; }
+  .namein { width: 10ch; background: transparent; border: 0; font-weight: 600; padding: 2px 0; }
+  .namein:focus-visible { outline: none; }
+  @supports (field-sizing: content) { .namein { field-sizing: content; width: auto; min-width: 4ch; max-width: 16ch; } }
+  .avatar { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 50%; font-weight: 700; font-size: .875rem; background: var(--gold); color: var(--night); }
+  .avatar-soft { width: 34px; height: 34px; background: var(--fog); }
+
+  /* Progress of the whole drive */
+  .flowbar { display: flex; height: 12px; border-radius: 999px; background: #DDE2EA; overflow: hidden; }
+  .bar { height: 100%; transition: width .7s var(--ease); }
+  .seg-del, .m-done { background: var(--gold); }
+  .seg-road, .m-way { background: repeating-linear-gradient(-45deg, var(--gold) 0 3px, #FBE2B0 3px 6px); }
+  .seg-wait { background: #C3CAD6; }
+  .key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: 1px; }
+
+  /* Surfaces */
+  .panel { background: #fff; border: 1px solid var(--line); border-radius: 16px; }
+  .panel-head { padding: 18px 20px 12px; }
+  .panel-head h2 { font-stretch: 116%; font-weight: 600; font-size: 1.125rem; letter-spacing: -0.01em; }
+  .panel-head p { color: var(--mute); font-size: .9375rem; margin-top: 2px; }
+  .empty { padding: 18px 20px 22px; color: var(--mute); border-top: 1px solid var(--rule); }
+
+  /* Buttons and fields */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 16px; border-radius: 12px; font-weight: 600; line-height: 1.2; transition: background-color .15s, border-color .15s, transform .1s; }
+  .btn:active:not(:disabled) { transform: scale(.97); }
+  .btn:disabled { opacity: .35; cursor: not-allowed; }
+  .btn svg { width: 18px; height: 18px; }
+  .btn-gold { background: var(--gold); color: var(--night); }
+  .btn-gold:hover:not(:disabled) { background: #E8950A; }
+  .btn-night { background: var(--night); color: #fff; }
+  .btn-night:hover:not(:disabled) { background: #22304F; }
+  .btn-line { background: #fff; color: var(--night); border: 1px solid var(--line); }
+  .btn-line:hover { border-color: var(--night); }
+  .btn-dark-line { color: #fff; border: 1px solid rgba(255,255,255,.28); }
+  .btn-dark-line:hover { background: rgba(255,255,255,.08); }
+  .btn-sm { padding: 7px 16px; border-radius: 999px; font-size: .9375rem; }
+  .iconbtn { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; color: var(--mute); }
+  .iconbtn:hover { background: var(--fog); color: var(--night); }
+  .field { width: 100%; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px; font-size: 1rem; }
+  .field:focus { outline: none; border-color: var(--night); box-shadow: 0 0 0 3px rgba(23,33,58,.12); }
+  .field::-webkit-calendar-picker-indicator { display: none !important; }
+  .flabel { display: block; margin-bottom: 6px; font-size: .9375rem; font-weight: 600; }
+  .stepper { display: inline-flex; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .stepper button { width: 34px; height: 34px; display: grid; place-items: center; color: var(--mute); }
+  .stepper button:hover { background: var(--fog); color: var(--night); }
+  .stepper button svg { width: 16px; height: 16px; }
+  .stepper input { width: 3.5rem; height: 34px; text-align: center; font-weight: 600; border: 0; border-inline: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .stepper input:focus { outline: none; background: var(--gold-soft); }
+  .stepper-lg button { width: 46px; height: 46px; }
+  .stepper-lg input { width: 5rem; height: 46px; font-size: 1.125rem; }
+  .choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .choice label { position: relative; cursor: pointer; }
+  .choice input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+  .choice span { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; font-weight: 600; transition: background-color .15s, color .15s, border-color .15s; }
+  .choice span svg { width: 18px; height: 18px; }
+  .choice input:checked + span { background: var(--night); border-color: var(--night); color: #fff; }
+  .choice input:focus-visible + span { outline: 2px solid var(--night); outline-offset: 2px; }
+  .chip { padding: 4px 12px; border-radius: 999px; background: var(--fog); font-size: .875rem; font-weight: 500; }
+  .chip:hover { background: #DDE2EA; }
+  .switch { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+  .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .track { position: relative; width: 42px; height: 24px; flex: none; border-radius: 999px; background: #C9D0DB; transition: background-color .2s; }
+  .track::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: transform .25s var(--ease); }
+  .switch input:checked + .track { background: var(--brick); }
+  .switch input:checked + .track::after { transform: translateX(18px); }
+  .switch input:focus-visible + .track { outline: 2px solid var(--night); outline-offset: 2px; }
+
+  /* Tags */
+  .tag { font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .tag-urgent { color: var(--brick); background: #FBE6E1; }
+  .tag-alert { color: var(--gold-deep); background: var(--gold-soft); }
+
+  /* The run ticket: the one bold thing on the volunteer screen */
+  .ticket { position: relative; overflow: hidden; color: #fff; border-radius: 22px; background-color: var(--night);
+    background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.03) 0 1px, transparent 1px 7px),
+                      repeating-linear-gradient(-45deg, rgba(255,255,255,.03) 0 1px, transparent 1px 7px);
+    box-shadow: 0 26px 50px -30px rgba(23,33,58,.75); }
+  .tk-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 24px 4px; }
+  .tk-title { font-size: .9375rem; font-weight: 500; color: rgba(255,255,255,.65); }
+  .tk-no { font-size: .8125rem; color: rgba(255,255,255,.6); border: 1px solid rgba(255,255,255,.18); border-radius: 999px; padding: 1px 10px; }
+  .route { padding: 4px 24px 22px; }
+  .stop { position: relative; display: flex; gap: 16px; padding: 10px 0; }
+  .stop:first-child::after { content: ''; position: absolute; left: 6px; top: 34px; bottom: -16px; border-left: 2px dashed rgba(255,255,255,.3); }
+  .pin { flex: none; width: 14px; height: 14px; margin-top: 8px; border-radius: 50%; }
+  .pin-a { border: 3px solid rgba(255,255,255,.75); }
+  .pin-b { background: var(--gold); box-shadow: 0 0 0 5px rgba(244,165,28,.22); }
+  .pin-off { background: transparent; border: 3px solid var(--gold); box-shadow: none; }
+  .stop-main { font-stretch: 118%; font-weight: 600; font-size: 1.5rem; line-height: 1.2; letter-spacing: -0.015em; }
+  .stop-main s { text-decoration-thickness: 2px; color: rgba(255,255,255,.5); }
+  .stop-sub { color: rgba(255,255,255,.68); margin-top: 2px; }
+  .perf { position: relative; margin: 0 24px; border-top: 2px dashed rgba(255,255,255,.16); }
+  .perf::before, .perf::after { content: ''; position: absolute; top: -12px; width: 22px; height: 22px; border-radius: 50%; background: var(--fog); }
+  .perf::before { left: -36px; } .perf::after { right: -36px; }
+  .tk-foot { padding: 20px 24px 22px; }
+  .tk-link { display: block; margin: 14px auto 0; font-size: .9375rem; color: rgba(255,255,255,.7); text-decoration: underline; text-underline-offset: 3px; }
+  .tk-link:hover { color: #fff; }
+  .tk-alert { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: rgba(244,165,28,.12); border: 1px solid rgba(244,165,28,.45); }
+  .tk-alert svg { flex: none; width: 18px; height: 18px; margin-top: 2px; color: var(--gold); }
+  .tin { flex: 1; min-width: 0; padding: 10px 14px; border-radius: 12px; font-size: 1rem; color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.22); }
+  .tin::placeholder { color: rgba(255,255,255,.45); }
+  .tin:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+  .ticket-in { animation: print .6s var(--ease) both; }
+  @keyframes print { from { opacity: 0; transform: translateY(10px); clip-path: inset(0 0 100% 0 round 22px); }
+                     to { opacity: 1; transform: none; clip-path: inset(0 0 0 0 round 22px); } }
+
+  /* Slide to mark delivered */
+  .slider { position: relative; height: 58px; border-radius: 999px; overflow: hidden; user-select: none; -webkit-user-select: none; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); }
+  .slider-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 56px; border-radius: 999px; background: rgba(244,165,28,.28); }
+  .slider-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-left: 44px; font-weight: 500; color: rgba(255,255,255,.88); pointer-events: none; }
+  .slider-knob { position: absolute; z-index: 1; left: 4px; top: 4px; width: 48px; height: 48px; display: grid; place-items: center; border-radius: 999px; background: var(--gold); color: var(--night); cursor: grab; touch-action: none; box-shadow: 0 6px 16px -6px rgba(244,165,28,.8); }
+  .slider-knob:active { cursor: grabbing; }
+  .slider-knob svg { width: 22px; height: 22px; }
+  .slider-knob .k-done, .slider.is-done .k-go { display: none; }
+  .slider.is-done .k-done { display: block; }
+
+  /* Idle run slot */
+  .idle { display: flex; gap: 14px; align-items: flex-start; padding: 18px 20px; border: 1.5px dashed #BFC7D4; border-radius: 22px; }
+  .idle-ico { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 12px; background: #fff; border: 1px solid var(--line); }
+  .idle-ico svg { width: 20px; height: 20px; }
+  .idle-ico.ok { background: #E3F2EA; border-color: transparent; color: var(--moss); }
+  .pop { animation: pop .5s var(--ease); }
+  @keyframes pop { 0% { transform: scale(.6); } 60% { transform: scale(1.12); } 100% { transform: none; } }
+
+  /* Lists */
+  .grp { border-top: 1px solid var(--rule); padding-bottom: 6px; }
+  .grp-h { display: flex; align-items: center; gap: 6px; padding: 12px 20px 4px; font-weight: 600; }
+  .grp-h svg { width: 16px; height: 16px; color: var(--gold-deep); }
+  .prow { display: flex; align-items: center; gap: 12px; padding: 8px 20px; }
+  .picon { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--fog); }
+  .picon svg { width: 18px; height: 18px; }
+  .is-taken { color: var(--mute); }
+  .is-taken .picon { opacity: .55; }
+  .srow { padding: 16px 20px; border-top: 1px solid var(--rule); }
+  .ntype { display: inline-flex; align-items: center; gap: 6px; color: var(--mute); }
+  .ntype svg { width: 16px; height: 16px; }
+  .meter { display: flex; height: 6px; margin-top: 8px; border-radius: 999px; background: #E3E7EE; overflow: hidden; }
+  .nstatus { min-height: 1.25em; margin-top: 6px; font-size: .875rem; color: var(--mute); }
+  .rrow { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--rule); }
+  .act { display: flex; gap: 12px; padding: 10px 20px; border-top: 1px solid var(--rule); font-size: .9375rem; }
+  .adot { width: 8px; height: 8px; flex: none; margin-top: 7px; border-radius: 50%; background: #9AA3B5; }
+  .adot-ok { background: var(--moss); } .adot-reject { background: var(--brick); } .adot-alert { background: var(--gold); }
+  .feed { max-height: 560px; overflow-y: auto; overscroll-behavior: contain; }
+  .is-new { animation: arrive 1.8s var(--ease); }
+  @keyframes arrive { 0% { opacity: 0; transform: translateY(-6px); background: var(--gold-soft); }
+                      15% { opacity: 1; transform: none; } 55% { background: var(--gold-soft); } 100% { background: transparent; } }
+
+  /* Side sheet (bottom sheet on phones) */
+  dialog.sheet { margin: 0 0 0 auto; padding: 0; border: 0; width: min(440px, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; background: #fff; color: inherit; box-shadow: -30px 0 60px -20px rgba(23,33,58,.3); }
+  dialog.sheet[open] { animation: sheet-in .32s var(--ease); }
+  dialog.sheet::backdrop { background: rgba(23,33,58,.38); }
+  .sheet-inner { display: flex; flex-direction: column; height: 100%; }
+  .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 22px 24px 18px; }
+  .sheet-body { flex: 1; overflow-y: auto; padding: 0 24px 24px; }
+  @keyframes sheet-in { from { transform: translateX(48px); opacity: 0; } }
+  @media (max-width: 639px) {
+    dialog.sheet { margin: auto 0 0 0; width: 100vw; height: fit-content; max-height: 92dvh; border-radius: 22px 22px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+    dialog.sheet[open] { animation-name: sheet-up; }
+    @keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } }
+  }
+
+  /* Toast and spark */
+  .toast { position: fixed; z-index: 70; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); max-width: calc(100vw - 32px); display: flex; align-items: center; gap: 10px; padding: 11px 18px; border-radius: 999px; background: var(--night); color: #fff; font-weight: 500; box-shadow: 0 14px 30px -12px rgba(23,33,58,.55); opacity: 0; pointer-events: none; transform: translate(-50%, 16px); transition: opacity .2s, transform .35s var(--ease); }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast[data-kind="bad"] { background: var(--brick); }
+  .toast-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--gold); }
+  .toast[data-kind="bad"] .toast-dot { background: #fff; }
+  .spark { position: fixed; z-index: 80; width: 0; height: 0; pointer-events: none; }
+  .spark i { position: absolute; left: -1.5px; top: 0; width: 3px; height: 9px; border-radius: 3px; background: var(--gold); transform-origin: 50% 0; animation: spark .55s var(--ease) forwards; }
+  @keyframes spark { from { transform: rotate(var(--a)) translateY(-8px); opacity: 1; } to { transform: rotate(var(--a)) translateY(-26px) scaleY(.3); opacity: 0; } }
+
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
-<body class="bg-paper text-ink font-sans antialiased min-h-screen">
+<body class="bg-fog text-night font-sans antialiased min-h-screen">
 
 <!-- Header (static, never re-rendered so typing is not interrupted) -->
-<header class="border-b border-line bg-white">
-  <div class="max-w-5xl mx-auto px-5 py-3 flex flex-wrap items-center gap-x-6 gap-y-3">
-    <div class="flex items-center gap-2.5">
-      <div class="w-9 h-9 rounded-lg bg-accent text-white grid place-items-center"><i data-lucide="package-open" class="w-5 h-5"></i></div>
-      <div>
-        <div class="font-semibold leading-none">Blanket Run</div>
-        <div class="text-xs text-mute mt-1 flex items-center gap-1.5"><span id="live" class="w-1.5 h-1.5 rounded-full bg-gray-300"></span><span id="liveText">Connecting</span></div>
+<header class="border-b border-line">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center gap-x-3 sm:gap-x-5 gap-y-3">
+    <div class="flex items-center gap-2.5 mr-auto sm:mr-0">
+      <svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true">
+        <rect width="32" height="32" rx="9" fill="#17213A"/>
+        <rect x="7" y="8.5" width="18" height="4" rx="2" fill="#F4A51C"/>
+        <rect x="7" y="14.5" width="18" height="4" rx="2" fill="#F4A51C" fill-opacity=".72"/>
+        <rect x="7" y="20.5" width="18" height="4" rx="2" fill="#F4A51C" fill-opacity=".45"/>
+      </svg>
+      <div class="leading-none">
+        <div class="wide font-bold text-[1.0625rem]">Blanket Run</div>
+        <div class="live mt-1"><span id="liveDot" class="dot"></span><span id="liveText">Connecting</span></div>
       </div>
     </div>
-    <nav class="flex gap-1 bg-paper p-1 rounded-lg border border-line" role="tablist">
-      <button data-role="volunteer" class="role px-3.5 py-1.5 rounded-md text-sm font-medium">Volunteer</button>
-      <button data-role="coordinator" class="role px-3.5 py-1.5 rounded-md text-sm font-medium">Coordinator</button>
+    <nav id="roles" class="seg" role="tablist" aria-label="Choose a view">
+      <span class="seg-thumb" aria-hidden="true"></span>
+      <button role="tab" data-role="volunteer" class="role">Volunteer</button>
+      <button role="tab" data-role="coordinator" class="role">Coordinator</button>
     </nav>
-    <label id="nameBox" class="ml-auto flex items-center gap-2 text-sm">
-      <span class="text-mute">Your name</span>
-      <input id="name" maxlength="24" placeholder="e.g. Asha" class="w-36 rounded-lg border border-line px-3 py-1.5 bg-white">
+    <label id="nameBox" class="namechip sm:ml-auto" title="Change your name">
+      <span id="avatar" class="avatar" aria-hidden="true"></span>
+      <span class="sr-only">Your name</span>
+      <input id="name" class="namein" maxlength="24" autocomplete="given-name" placeholder="Your name">
+      <i data-lucide="pencil" class="w-3.5 h-3.5 text-mute"></i>
     </label>
   </div>
 </header>
 
-<div id="banner" class="max-w-5xl mx-auto px-5 mt-4 hidden"></div>
-<main id="main" class="max-w-5xl mx-auto px-5 py-6"></main>
+<main id="main" class="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-28"></main>
+
+<!-- Coordinator sheets (static, so live updates never wipe what is being typed) -->
+<dialog id="dlgDonation" class="sheet" aria-labelledby="tDonation">
+  <div class="sheet-inner">
+    <div class="sheet-head">
+      <div><h2 id="tDonation" class="wide text-xl font-semibold">Log a donation</h2>
+        <p class="text-mute mt-1">Volunteers see it the moment you add it.</p></div>
+      <button type="button" data-act="close" class="iconbtn" aria-label="Close"><i data-lucide="x"></i></button>
+    </div>
+    <form id="donateForm" class="sheet-body space-y-6">
+      <div>
+        <label for="dPoint" class="flabel">Collection point</label>
+        <input id="dPoint" name="point" list="pts" required maxlength="40" placeholder="e.g. School Gate" class="field" autofocus>
+        <datalist id="pts"></datalist>
+        <div id="pointChips" class="flex flex-wrap gap-1.5 mt-2.5"></div>
+      </div>
+      <fieldset>
+        <legend class="flabel">What came in</legend>
+        <div class="choice">
+          <label><input type="radio" name="type" value="blankets" checked><span><i data-lucide="bed-double"></i>Blankets</span></label>
+          <label><input type="radio" name="type" value="jackets"><span><i data-lucide="shirt"></i>Jackets</span></label>
+        </div>
+      </fieldset>
+      <div>
+        <label for="dQty" class="flabel">How many</label>
+        <div class="stepper stepper-lg">
+          <button type="button" data-act="bump" data-for="dQty" data-step="-1" aria-label="One fewer"><i data-lucide="minus"></i></button>
+          <input id="dQty" name="qty" type="number" min="1" max="500" required value="10" inputmode="numeric">
+          <button type="button" data-act="bump" data-for="dQty" data-step="1" aria-label="One more"><i data-lucide="plus"></i></button>
+        </div>
+      </div>
+      <button class="btn btn-gold w-full py-3">Add bundle</button>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="dlgShelter" class="sheet" aria-labelledby="tShelter">
+  <div class="sheet-inner">
+    <div class="sheet-head">
+      <div><h2 id="tShelter" class="wide text-xl font-semibold">Add a shelter</h2>
+        <p class="text-mute mt-1">Volunteers can deliver to it straight away.</p></div>
+      <button type="button" data-act="close" class="iconbtn" aria-label="Close"><i data-lucide="x"></i></button>
+    </div>
+    <form id="shelterForm" class="sheet-body space-y-6">
+      <div>
+        <label for="sName" class="flabel">Name</label>
+        <input id="sName" name="name" required maxlength="40" class="field" placeholder="e.g. Yamuna Pushta Shelter" autofocus>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label for="sBlankets" class="flabel">Blankets needed</label><input id="sBlankets" name="blankets" type="number" min="0" value="0" inputmode="numeric" class="field num"></div>
+        <div><label for="sJackets" class="flabel">Jackets needed</label><input id="sJackets" name="jackets" type="number" min="0" value="0" inputmode="numeric" class="field num"></div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" name="urgent" role="switch">
+        <span class="track" aria-hidden="true"></span>
+        <span><span class="font-semibold block">Urgent</span><span class="text-mute text-[.9375rem]">Listed first and tagged for everyone.</span></span>
+      </label>
+      <button class="btn btn-night w-full py-3">Add shelter</button>
+    </form>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script>
 // ---------- tiny helpers ----------
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LABEL = { blankets: 'blankets', jackets: 'jackets' };
+const CAP = { blankets: 'Blankets', jackets: 'Jackets' };
 const ICON = { blankets: 'bed-double', jackets: 'shirt' };
 const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const initial = n => (n.trim()[0] || '?').toUpperCase();
 
 let S = null;                                  // latest server snapshot
 let role = store.get('br-role', 'volunteer');
 let name = store.get('br-name', '');
-let pendingRender = false, bannerTimer;
+let pendingRender = false, busy = false, toastTimer;
+// Remembered between renders so only real changes animate.
+let seen = null, lastRunId, lastDone = null, wantTicket = false, lastPts = null;
+const shown = {}, barW = {};
+const isNew = k => seen && !seen.has(k);
+const myRun = () => S.runs.find(r => r.volunteer === name.trim());
 
 // ---------- API ----------
 async function api(method, url, body) {
@@ -69,175 +344,344 @@ async function api(method, url, body) {
     const data = await r.json().catch(() => ({}));
     if (!r.ok) { say(data.error || 'Request failed', 'bad'); await load(); return null; }
     return data;
-  } catch { say('Cannot reach the server.', 'bad'); return null; }
+  } catch { say('Cannot reach the server. Check your connection.', 'bad'); return null; }
 }
 async function load() { S = await (await fetch('/api/state')).json(); render(); }
 
 function say(text, kind = 'ok') {
-  const b = $('#banner');
-  const cls = kind === 'bad' ? 'bg-bad-soft text-bad border-bad/30' : 'bg-ok-soft text-ok border-ok/30';
-  b.innerHTML = `<div class="border ${cls} rounded-lg px-4 py-2.5 text-sm font-medium">${esc(text)}</div>`;
-  b.classList.remove('hidden');
-  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.add('hidden'), 4500);
+  const t = $('#toast');
+  t.dataset.kind = kind;
+  t.innerHTML = `<span class="toast-dot"></span><span>${esc(text)}</span>`;
+  t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 4200);
+}
+
+function spark(x, y) {
+  if (reduce) return;
+  const box = document.createElement('div');
+  box.className = 'spark'; box.style.left = x + 'px'; box.style.top = y + 'px';
+  for (let i = 0; i < 8; i++) { const s = document.createElement('i'); s.style.setProperty('--a', i * 45 + 'deg'); box.appendChild(s); }
+  document.body.appendChild(box); setTimeout(() => box.remove(), 650);
 }
 
 // ---------- live updates ----------
+function setLive(on) { $('#liveDot').dataset.on = on; $('#liveText').textContent = on ? 'Live' : 'Reconnecting'; }
+function ping() { const d = $('#liveDot'); d.classList.remove('ping'); void d.offsetWidth; d.classList.add('ping'); }
 function connect() {
   const es = new EventSource('/api/events');
-  es.onopen = () => { $('#live').className = 'w-1.5 h-1.5 rounded-full bg-ok'; $('#liveText').textContent = 'Live'; load(); };
-  es.addEventListener('change', load);
-  es.onerror = () => { $('#live').className = 'w-1.5 h-1.5 rounded-full bg-gray-300'; $('#liveText').textContent = 'Reconnecting'; };
+  es.onopen = () => { setLive(true); load(); };
+  es.addEventListener('change', () => { ping(); load(); });
+  es.onerror = () => setLive(false);
 }
 
-// ---------- views ----------
-const card = (inner, extra = '') => `<section class="bg-white border border-line rounded-xl ${extra}">${inner}</section>`;
-const h2 = (t, sub = '') => `<div class="px-5 pt-4 pb-3"><h2 class="font-semibold">${t}</h2>${sub ? `<p class="text-sm text-mute mt-0.5">${sub}</p>` : ''}</div>`;
-const pill = (t, cls) => `<span class="text-xs font-medium px-2 py-0.5 rounded-full ${cls}">${t}</span>`;
+// ---------- pieces ----------
+const bar = (key, pct, cls) => `<span class="bar ${cls}" data-bar="${key}" data-w="${pct}" style="width:${barW[key] ?? pct}%"></span>`;
+const count = (key, v) => `<b class="num" data-count="${key}" data-to="${v}">${shown[key] ?? v}</b>`;
 
-function stats() {
-  const waiting = S.bundles.filter(b => b.status === 'AVAILABLE').reduce((n, b) => n + b.qty, 0);
+function flow() {
+  const wait = S.bundles.filter(b => b.status === 'AVAILABLE').reduce((n, b) => n + b.qty, 0);
   const road = S.runs.reduce((n, r) => n + r.qty, 0);
-  const cell = (label, v) => `<div class="flex-1 px-5 py-3"><div class="text-2xl font-semibold tabular-nums">${v}</div><div class="text-sm text-mute">${label}</div></div>`;
-  return card(`<div class="flex divide-x divide-line">${cell('Waiting for pickup', waiting)}${cell('On the road', road)}${cell('Delivered', S.delivered.q)}</div>`, 'mb-6');
+  const del = S.delivered.q, total = wait + road + del;
+  const pct = v => total ? Math.round(v / total * 1000) / 10 : 0;
+  const key = (cls, k, v, label) => `<div><span class="key ${cls}"></span><span class="wide text-xl">${count(k, v)}</span> <span class="text-mute">${label}</span></div>`;
+  return `<section aria-label="Progress of the drive">
+    <div class="flowbar" role="img" aria-label="${del} delivered, ${road} on the road, ${wait} waiting for pickup">
+      ${bar('f-del', pct(del), 'seg-del')}${bar('f-road', pct(road), 'seg-road')}${bar('f-wait', pct(wait), 'seg-wait')}
+    </div>
+    <div class="flex flex-wrap gap-x-7 gap-y-1 mt-3">
+      ${key('seg-del', 'del', del, 'delivered')}${key('seg-road', 'road', road, 'on the road')}${key('seg-wait', 'wait', wait, 'waiting for pickup')}
+    </div></section>`;
 }
 
-function needBar(n) {
-  if (!n.original) return '<div class="h-1.5 mt-1.5"></div>';
-  const done = Math.min(100, Math.round((1 - n.qty / n.original) * 100));
-  return `<div class="h-1.5 rounded-full bg-line mt-1.5 overflow-hidden"><div class="h-full bg-accent" style="width:${done}%"></div></div>`;
+function need(s, t, editable) {
+  const n = s.needs[t], k = `n${s.id}${t}`, orig = Math.max(n.original, n.qty);
+  const done = orig ? Math.round((orig - n.qty) / orig * 100) : 0;
+  const way = orig ? Math.round(Math.min(n.onTheWay, n.qty) / orig * 100) : 0;
+  const status = n.qty === 0
+    ? (n.original ? '<span class="text-moss font-medium inline-flex items-center gap-1"><i data-lucide="check" class="w-3.5 h-3.5"></i>Covered</span>' : 'None needed')
+    : (n.onTheWay ? `${n.onTheWay} on the way` : '');
+  const head = editable ? `
+    <div class="flex items-center justify-between gap-3">
+      <span class="ntype"><i data-lucide="${ICON[t]}"></i>${CAP[t]}</span>
+      <div class="stepper">
+        <button data-act="need" data-id="${s.id}" data-type="${t}" data-to="${Math.max(0, n.qty - 5)}" aria-label="5 fewer ${t} for ${esc(s.name)}"><i data-lucide="minus"></i></button>
+        <input data-act="needset" data-id="${s.id}" data-type="${t}" type="number" min="0" max="1000" inputmode="numeric" value="${n.qty}" aria-label="${esc(s.name)}: ${t} needed">
+        <button data-act="need" data-id="${s.id}" data-type="${t}" data-to="${n.qty + 5}" aria-label="5 more ${t} for ${esc(s.name)}"><i data-lucide="plus"></i></button>
+      </div>
+    </div>`
+    : `<div class="flex items-baseline gap-1.5"><span class="ntype self-center"><i data-lucide="${ICON[t]}"></i></span>${n.qty
+        ? `<b class="num text-lg">${n.qty}</b><span class="text-mute">${t}</span>` : `<span class="text-mute">${CAP[t]}</span>`}</div>`;
+  const meter = orig ? `<div class="meter">${bar(k + 'd', done, 'm-done')}${bar(k + 'w', way, 'm-way')}</div>` : '<div class="meter" style="opacity:.5"></div>';
+  return `<div>${head}${meter}<div class="nstatus">${status}</div></div>`;
 }
 
-function sheltersCard(editable) {
-  const rows = S.shelters.map(s => {
-    const cols = ['blankets', 'jackets'].map(t => {
-      const n = s.needs[t];
-      const ctrl = editable ? `
-        <div class="flex items-center gap-1.5 mt-1">
-          <button data-act="need" data-id="${s.id}" data-type="${t}" data-to="${Math.max(0, n.qty - 5)}" class="w-7 h-7 rounded-md border border-line hover:border-accent" aria-label="Decrease ${t}">−</button>
-          <input data-act="needset" data-id="${s.id}" data-type="${t}" type="number" min="0" value="${n.qty}" class="w-16 text-center rounded-md border border-line py-1 tabular-nums" aria-label="${s.name} ${t} needed">
-          <button data-act="need" data-id="${s.id}" data-type="${t}" data-to="${n.qty + 5}" class="w-7 h-7 rounded-md border border-line hover:border-accent" aria-label="Increase ${t}">+</button>
-        </div>` : `<div class="text-lg font-semibold tabular-nums mt-0.5">${n.qty} <span class="text-sm font-normal text-mute">needed</span></div>`;
-      return `<div class="flex-1 min-w-[9rem]">
-        <div class="text-sm text-mute flex items-center gap-1.5"><i data-lucide="${ICON[t]}" class="w-4 h-4"></i>${LABEL[t]}</div>
-        ${ctrl}${needBar(n)}
-        <div class="text-xs text-mute mt-1">${n.onTheWay ? n.onTheWay + ' on the way' : '&nbsp;'}</div></div>`;
-    }).join('');
-    return `<div class="px-5 py-4 border-t border-line"><div class="flex items-center gap-2 mb-2"><span class="font-medium">${esc(s.name)}</span>${s.urgent ? pill('Urgent', 'bg-accent-soft text-accent') : ''}</div><div class="flex flex-wrap gap-4">${cols}</div></div>`;
-  }).join('');
-  return card(h2('Shelter requests', editable ? 'Change a number and every volunteer on the road is told right away.' : 'What each shelter has asked for.') + rows);
+function shelters(editable) {
+  const rows = S.shelters.map(s => `
+    <li class="srow">
+      <div class="flex items-center gap-2"><span class="font-semibold ${editable ? 'text-[1.0625rem]' : ''}">${esc(s.name)}</span>${s.urgent ? '<span class="tag tag-urgent">Urgent</span>' : ''}</div>
+      <div class="grid ${editable ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2'} gap-x-6 gap-y-3 mt-3">${need(s, 'blankets', editable)}${need(s, 'jackets', editable)}</div>
+    </li>`).join('');
+  const sub = editable ? 'Change a number and every volunteer on the road is told right away.' : 'What each one still needs.';
+  return `<section class="panel"><div class="panel-head"><h2>Shelters</h2><p>${sub}</p></div>
+    <ul>${rows || '<li class="empty">No shelters yet.</li>'}</ul></section>`;
+}
+
+// ---------- volunteer ----------
+function onboarding() {
+  return `<section class="ticket" aria-labelledby="obTitle">
+    <form id="nameForm" class="px-6 py-7 sm:px-8 sm:py-8">
+      <h2 id="obTitle" class="wide text-[1.75rem] leading-tight font-semibold">Ready for a run?</h2>
+      <p class="mt-2 text-white/70 max-w-md">Pick up donated blankets and jackets nearby and take them to a shelter that needs them. Start with your name.</p>
+      <div class="mt-5 flex gap-2 max-w-md">
+        <label for="nameStart" class="sr-only">Your name</label>
+        <input id="nameStart" name="n" required maxlength="24" autocomplete="given-name" placeholder="Your name" class="tin">
+        <button class="btn btn-gold">Start</button>
+      </div>
+    </form></section>`;
+}
+
+function idle(me) {
+  if (lastDone) return `<section class="idle" aria-live="polite">
+    <span class="idle-ico ok pop"><i data-lucide="check"></i></span>
+    <div><p class="font-semibold text-[1.0625rem]">Delivered ${lastDone.qty} ${LABEL[lastDone.type]} to ${esc(lastDone.shelter)}.</p>
+    <p class="text-mute mt-0.5">Thank you, ${esc(me)}. Claim another pickup when you're ready.</p></div></section>`;
+  return `<section class="idle">
+    <span class="idle-ico"><i data-lucide="route"></i></span>
+    <div><p class="font-semibold text-[1.0625rem]">No run yet, ${esc(me)}.</p>
+    <p class="text-mute mt-0.5">Claim a pickup below and you'll be sent to the shelter that needs it most.</p></div></section>`;
+}
+
+function slider(id) {
+  return `<div class="slider">
+    <span class="slider-fill"></span>
+    <span class="slider-text">Slide to mark delivered</span>
+    <button type="button" class="slider-knob" data-slide="${id}" aria-label="Mark delivered. Drag to the right, or press Enter.">
+      <i data-lucide="chevrons-right" class="k-go"></i><i data-lucide="check" class="k-done"></i>
+    </button></div>`;
+}
+
+function ticket(mine) {
+  const fresh = lastRunId !== undefined && mine.id !== lastRunId;
+  const T = LABEL[mine.type], a = mine.alert;
+  const dest = a
+    ? `<div class="stop-main"><s>${esc(a.from)}</s></div><div class="stop-sub text-marigold">No longer needs ${T}</div>`
+    : mine.shelterName
+      ? `<div class="stop-main">${esc(mine.shelterName)}</div><div class="stop-sub">Drop them off here</div>`
+      : `<div class="stop-main text-white/60">No shelter yet</div><div class="stop-sub">You'll be routed as soon as a shelter asks for ${T}.</div>`;
+  let foot;
+  if (a) foot = `
+    <div class="tk-alert" role="alert"><i data-lucide="triangle-alert"></i>
+      <p>${a.altName ? `<b>${esc(a.altName)}</b> still needs ${T}. Take them there instead?` : `No other shelter needs ${T} right now. Return the bundle so it can go out later.`}</p></div>
+    <div class="flex flex-wrap gap-2 mt-3">
+      ${a.altName ? `<button data-act="reroute" data-id="${mine.id}" data-alt="${esc(a.altName)}" class="btn btn-gold">Go to ${esc(a.altName)}</button>` : ''}
+      <button data-act="release" data-id="${mine.id}" class="btn btn-dark-line">Return bundle</button>
+    </div>`;
+  else if (mine.shelterName) foot = `${slider(mine.id)}<button data-act="release" data-id="${mine.id}" class="tk-link">Can't make it? Return the bundle</button>`;
+  else foot = `<button data-act="release" data-id="${mine.id}" class="btn btn-dark-line">Return bundle</button>`;
+  return `<section class="ticket ${fresh ? 'ticket-in' : ''}" aria-labelledby="tkTitle">
+    <div class="tk-head"><h2 id="tkTitle" class="tk-title">Your run</h2><span class="tk-no">Bundle #${mine.bundleId}</span></div>
+    <ol class="route">
+      <li class="stop"><span class="pin pin-a"></span><div><div class="stop-main">${esc(mine.point)}</div><div class="stop-sub">Pick up ${mine.qty} ${T}</div></div></li>
+      <li class="stop"><span class="pin pin-b ${a ? 'pin-off' : ''}"></span><div>${dest}</div></li>
+    </ol>
+    <div class="perf" aria-hidden="true"></div>
+    <div class="tk-foot">${foot}</div></section>`;
 }
 
 function volunteerView() {
-  const mine = S.runs.find(r => r.volunteer === name.trim());
-  const ready = name.trim().length > 0;
-  let runCard;
-  if (!ready) {
-    runCard = card(`<div class="p-5 text-sm"><div class="font-semibold mb-1">Enter your name to start</div><span class="text-mute">Use the box at the top right. It is how the app knows which pickups are yours.</span></div>`, 'mb-6');
-  } else if (mine) {
-    const dest = mine.shelterName;
-    const alert = mine.alert ? `
-      <div class="m-5 mb-0 rounded-lg border border-accent/40 bg-accent-soft p-4 text-sm">
-        <div class="font-semibold flex items-center gap-2"><i data-lucide="triangle-alert" class="w-4 h-4"></i>${esc(mine.alert.from)} no longer needs these ${LABEL[mine.type]}</div>
-        <div class="mt-1 text-ink/80">${mine.alert.altName ? `${esc(mine.alert.altName)} still needs them.` : 'No other shelter needs them right now. You can return the bundle so someone else can use it.'}</div>
-        <div class="mt-3 flex gap-2 flex-wrap">${mine.alert.altName ? `<button data-act="reroute" data-id="${mine.id}" class="px-3.5 py-2 rounded-lg bg-accent hover:bg-accent-dark text-white font-medium">Go to ${esc(mine.alert.altName)}</button>` : ''}
-        <button data-act="release" data-id="${mine.id}" class="px-3.5 py-2 rounded-lg border border-line bg-white hover:border-accent font-medium">Return bundle</button></div></div>` : '';
-    runCard = card(`
-      ${h2('Your run', 'One bundle at a time.')}
-      ${alert}
-      <div class="p-5 flex flex-col sm:flex-row gap-5 sm:items-center">
-        <div class="flex-1 space-y-3 text-sm">
-          <div class="flex gap-3"><span class="w-6 h-6 rounded-full bg-paper border border-line grid place-items-center text-xs font-semibold">1</span><div><div class="text-mute">Pick up</div><div class="font-medium">${mine.qty} ${LABEL[mine.type]} at ${esc(mine.point)}</div></div></div>
-          <div class="flex gap-3"><span class="w-6 h-6 rounded-full bg-paper border border-line grid place-items-center text-xs font-semibold">2</span><div><div class="text-mute">Deliver to</div><div class="font-medium">${dest ? esc(dest) : 'Waiting for a shelter that needs this'}</div></div></div>
-        </div>
-        <div class="flex gap-2 flex-wrap">
-          <button data-act="deliver" data-id="${mine.id}" ${dest && !mine.alert ? '' : 'disabled'} class="px-4 py-2.5 rounded-lg bg-accent hover:bg-accent-dark text-white font-medium disabled:opacity-40 disabled:cursor-not-allowed">Mark delivered</button>
-          <button data-act="release" data-id="${mine.id}" class="px-4 py-2.5 rounded-lg border border-line hover:border-accent font-medium">Can't make it</button>
-        </div>
-      </div>`, 'mb-6');
-  } else {
-    runCard = '';
-  }
-
+  const me = name.trim(), mine = myRun(), canClaim = me && !mine;
+  const top = !me ? onboarding() : mine ? ticket(mine) : idle(me);
   const open = S.bundles.filter(b => b.status !== 'DELIVERED');
   const points = [...new Set(open.map(b => b.point))];
-  const list = points.length ? points.map(p => `
-    <div class="border-t border-line">
-      <div class="px-5 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-mute flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5"></i>${esc(p)}</div>
-      ${open.filter(b => b.point === p).map(b => {
-        const free = b.status === 'AVAILABLE';
-        const btn = free
-          ? `<button data-act="claim" data-id="${b.id}" ${ready && !mine ? '' : 'disabled'} class="px-3.5 py-1.5 rounded-lg bg-accent hover:bg-accent-dark text-white text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed">Claim</button>`
-          : `<span class="text-sm text-mute">${b.claimed_by === name.trim() ? 'Yours' : 'With ' + esc(b.claimed_by)}</span>`;
-        return `<div class="px-5 py-2.5 flex items-center gap-3 ${free ? '' : 'opacity-60'}"><i data-lucide="${ICON[b.type]}" class="w-5 h-5 text-mute"></i><div class="flex-1 font-medium">${b.qty} ${LABEL[b.type]}</div>${btn}</div>`;
-      }).join('')}
-    </div>`).join('') : `<div class="px-5 py-6 text-sm text-mute border-t border-line">Nothing waiting right now. New donations appear here live.</div>`;
+  const hint = !me ? 'Add your name above to claim one.'
+    : mine ? 'Finish your run to claim another.'
+    : "Tap Claim and it's yours. If two people tap at once, the first tap wins.";
+  const row = b => {
+    const free = b.status === 'AVAILABLE';
+    const right = free
+      ? `<button data-act="claim" data-id="${b.id}" class="btn btn-night btn-sm" ${canClaim ? '' : 'disabled'} aria-label="Claim ${b.qty} ${LABEL[b.type]} at ${esc(b.point)}">Claim</button>`
+      : `<span class="text-[.9375rem]">${b.claimed_by === me ? 'Your run' : 'With ' + esc(b.claimed_by)}</span>`;
+    return `<li class="prow ${free ? '' : 'is-taken'} ${isNew('b' + b.id) ? 'is-new' : ''}">
+      <span class="picon"><i data-lucide="${ICON[b.type]}"></i></span>
+      <span class="flex-1"><b class="num">${b.qty}</b> ${LABEL[b.type]}</span>${right}</li>`;
+  };
+  const groups = points.map(p => {
+    const items = open.filter(b => b.point === p).sort((x, y) => (x.status !== 'AVAILABLE') - (y.status !== 'AVAILABLE'));
+    return `<div class="grp"><h3 class="grp-h"><i data-lucide="map-pin"></i>${esc(p)}</h3><ul>${items.map(row).join('')}</ul></div>`;
+  }).join('') || '<p class="empty">Nothing waiting right now. New donations show up here as soon as they are logged.</p>';
 
-  return stats() + runCard + `<div class="grid md:grid-cols-5 gap-6 items-start">
-    <div class="md:col-span-3">${card(h2('Pickups waiting', 'Claim one and it is yours. If someone taps at the same moment, the first one wins.') + list)}</div>
-    <div class="md:col-span-2">${sheltersCard(false)}</div></div>`;
+  return `${flow()}
+    <div class="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)] gap-6 lg:gap-8 mt-7 items-start">
+      <div class="space-y-6">${top}
+        <section class="panel"><div class="panel-head"><h2>Pickups waiting</h2><p>${hint}</p></div>${groups}</section>
+      </div>
+      <aside>${shelters(false)}</aside>
+    </div>`;
 }
 
+// ---------- coordinator ----------
 function coordinatorView() {
-  const points = [...new Set(S.bundles.map(b => b.point))];
-  const field = 'rounded-lg border border-line px-3 py-2 bg-white w-full';
-  const lbl = t => `<span class="text-sm text-mute block mb-1">${t}</span>`;
-  const donate = card(h2('Log a donation', 'A bundle becomes available to volunteers straight away.') + `
-    <form id="donateForm" class="px-5 pb-5 grid grid-cols-2 gap-3">
-      <label class="col-span-2">${lbl('Collection point')}<input name="point" list="pts" required maxlength="40" class="${field}" placeholder="e.g. School Gate"><datalist id="pts">${points.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>
-      <label>${lbl('Type')}<select name="type" class="${field}"><option value="blankets">Blankets</option><option value="jackets">Jackets</option></select></label>
-      <label>${lbl('How many')}<input name="qty" type="number" min="1" max="500" required class="${field}" value="10"></label>
-      <button class="col-span-2 px-4 py-2.5 rounded-lg bg-accent hover:bg-accent-dark text-white font-medium">Add bundle</button>
-    </form>`);
-  const addShelter = card(h2('Add a shelter') + `
-    <form id="shelterForm" class="px-5 pb-5 grid grid-cols-2 gap-3">
-      <label class="col-span-2">${lbl('Name')}<input name="name" required maxlength="40" class="${field}"></label>
-      <label>${lbl('Blankets needed')}<input name="blankets" type="number" min="0" class="${field}" value="0"></label>
-      <label>${lbl('Jackets needed')}<input name="jackets" type="number" min="0" class="${field}" value="0"></label>
-      <label class="col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" name="urgent" class="w-4 h-4 accent-[#B45309]"> Mark as urgent</label>
-      <button class="col-span-2 px-4 py-2.5 rounded-lg border border-line hover:border-accent font-medium">Add shelter</button>
-    </form>`);
-  const dot = { ok: 'bg-ok', reject: 'bg-bad', alert: 'bg-accent', info: 'bg-gray-300' };
-  const feed = card(h2('Activity') + (S.activity.map(a => {
+  const runs = S.runs.map(r => `
+    <li class="rrow">
+      <span class="avatar avatar-soft">${esc(initial(r.volunteer))}</span>
+      <div class="flex-1 min-w-0"><div class="font-semibold">${esc(r.volunteer)}</div>
+        <div class="text-mute text-[.9375rem]">${r.qty} ${LABEL[r.type]} from ${esc(r.point)} to ${r.shelterName ? esc(r.shelterName) : 'no shelter yet'}</div></div>
+      ${r.alert ? '<span class="tag tag-alert">Alerted</span>' : ''}
+    </li>`).join('') || '<li class="empty">Nobody is out right now.</li>';
+  const feed = S.activity.map(a => {
     const t = new Date(a.ts.replace(' ', 'T') + 'Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    return `<div class="px-5 py-2 border-t border-line flex gap-3 text-sm"><span class="w-1.5 h-1.5 rounded-full mt-2 shrink-0 ${dot[a.kind] || dot.info}"></span><span class="flex-1">${esc(a.msg)}</span><span class="text-mute tabular-nums">${t}</span></div>`;
-  }).join('') || '<div class="px-5 py-4 text-sm text-mute border-t border-line">No activity yet.</div>'));
+    return `<li class="act ${isNew('a' + a.id) ? 'is-new' : ''}"><span class="adot adot-${esc(a.kind)}"></span><span class="flex-1">${esc(a.msg)}</span><time class="text-mute num text-sm pt-0.5">${t}</time></li>`;
+  }).join('') || '<li class="empty">Nothing yet.</li>';
 
-  const runs = card(h2('Volunteers on the road') + (S.runs.length ? S.runs.map(r => `
-    <div class="px-5 py-2.5 border-t border-line text-sm flex items-center gap-3"><i data-lucide="${ICON[r.type]}" class="w-4 h-4 text-mute"></i><span class="flex-1"><b>${esc(r.volunteer)}</b> · ${r.qty} ${LABEL[r.type]} → ${r.shelterName ? esc(r.shelterName) : 'no destination'}</span>${r.alert ? pill('Alerted', 'bg-accent-soft text-accent') : ''}</div>`).join('')
-    : '<div class="px-5 py-4 text-sm text-mute border-t border-line">Nobody is out right now.</div>'));
+  return `<div class="flex flex-col md:flex-row md:items-end gap-5">
+      <div class="flex-1 min-w-0">${flow()}</div>
+      <div class="flex gap-2 shrink-0">
+        <button data-act="open" data-dlg="dlgDonation" class="btn btn-gold"><i data-lucide="package-plus"></i>Log donation</button>
+        <button data-act="open" data-dlg="dlgShelter" class="btn btn-line"><i data-lucide="house-plus"></i>Add shelter</button>
+      </div>
+    </div>
+    <div class="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)] gap-6 lg:gap-8 mt-7 items-start">
+      <div class="space-y-6">${shelters(true)}
+        <section class="panel"><div class="panel-head"><h2>On the road</h2><p>Volunteers carrying a bundle right now.</p></div><ul>${runs}</ul></section>
+      </div>
+      <div class="lg:sticky lg:top-6 space-y-3">
+        <section class="panel"><div class="panel-head"><h2>Activity</h2><p>Newest first.</p></div><ul class="feed">${feed}</ul></section>
+        <button data-act="reset" class="text-sm text-mute underline underline-offset-2 hover:text-night px-1">Reset demo data</button>
+      </div>
+    </div>`;
+}
 
-  return stats() + `<div class="grid md:grid-cols-2 gap-6 items-start">
-    <div class="space-y-6">${sheltersCard(true)}${runs}</div>
-    <div class="space-y-6">${donate}${addShelter}${feed}
-      <button data-act="reset" class="text-sm text-mute underline underline-offset-2 hover:text-ink">Reset demo data</button></div></div>`;
+// ---------- render ----------
+function syncSheets() {
+  const pts = [...new Set(S.bundles.map(b => b.point))], key = pts.join('|');
+  if (key === lastPts) return;
+  lastPts = key;
+  $('#pts').innerHTML = pts.map(p => `<option value="${esc(p)}">`).join('');
+  $('#pointChips').innerHTML = pts.map(p => `<button type="button" class="chip" data-act="chip" data-v="${esc(p)}">${esc(p)}</button>`).join('');
+}
+
+function countUp(el) {
+  const key = el.dataset.count, to = +el.dataset.to, from = shown[key] ?? to;
+  shown[key] = to;
+  if (from === to || reduce) { el.textContent = to; return; }
+  const t0 = performance.now();
+  const step = now => {
+    const p = Math.min(1, (now - t0) / 700);
+    el.textContent = Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3)));
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function growBar(el) {
+  const key = el.dataset.bar, to = +el.dataset.w, from = barW[key];
+  barW[key] = to;
+  if (from === undefined || from === to) return;
+  void el.offsetWidth;                 // start the transition from the old width
+  el.style.width = to + '%';
+}
+
+function chrome() {                      // header bits that live outside #main
+  $('#roles').dataset.on = role;
+  document.querySelectorAll('.role').forEach(b => b.setAttribute('aria-selected', b.dataset.role === role));
+  const showName = role === 'volunteer' && (name.trim() || document.activeElement === $('#name'));
+  $('#nameBox').style.display = showName ? '' : 'none';
+  $('#avatar').textContent = initial(name);
 }
 
 function render() {
   if (!S) return;
   const ae = document.activeElement;
-  if (ae && $('#main').contains(ae) && /INPUT|SELECT/.test(ae.tagName)) { pendingRender = true; return; } // do not wipe what someone is typing
+  if (busy || (ae && $('#main').contains(ae) && /INPUT|SELECT|TEXTAREA/.test(ae.tagName))) { pendingRender = true; return; } // do not wipe what someone is typing
   pendingRender = false;
-  document.querySelectorAll('.role').forEach(b => {
-    const on = b.dataset.role === role;
-    b.className = 'role px-3.5 py-1.5 rounded-md text-sm font-medium ' + (on ? 'bg-white border border-line shadow-sm' : 'text-mute hover:text-ink');
-  });
-  $('#nameBox').style.display = role === 'volunteer' ? '' : 'none';
+  chrome();
   $('#main').innerHTML = role === 'volunteer' ? volunteerView() : coordinatorView();
+  syncSheets();
   lucide.createIcons();
+  document.querySelectorAll('[data-count]').forEach(countUp);
+  document.querySelectorAll('[data-bar]').forEach(growBar);
+  seen = new Set([...S.bundles.map(b => 'b' + b.id), ...S.activity.map(a => 'a' + a.id)]);
+  const mine = myRun();
+  lastRunId = mine ? mine.id : null;
+  if (wantTicket) {
+    wantTicket = false;
+    const tk = $('.ticket');
+    if (tk && tk.getBoundingClientRect().top < 0) tk.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }
 }
+
+// ---------- slide to deliver ----------
+let drag = null;
+function grab(knob) {
+  const track = knob.parentElement;
+  return { knob, track, id: knob.dataset.slide, x: 0, max: track.clientWidth - knob.offsetWidth - 8,
+           fill: track.querySelector('.slider-fill'), text: track.querySelector('.slider-text') };
+}
+function setSlide(d, x, animate) {
+  const tr = animate ? 'transform .3s var(--ease)' : 'none';
+  d.knob.style.transition = tr; d.fill.style.transition = animate ? 'width .3s var(--ease)' : 'none';
+  d.knob.style.transform = `translateX(${x}px)`;
+  d.fill.style.width = x + 56 + 'px';
+  d.text.style.opacity = Math.max(0, 1 - x / (d.max * 0.7));
+}
+async function deliver(d) {
+  setSlide(d, d.max, true);
+  d.track.classList.add('is-done');
+  const run = S.runs.find(r => r.id == d.id);
+  lastDone = run ? { qty: run.qty, type: run.type, shelter: run.shelterName } : null;
+  const r = await api('POST', `/runs/${d.id}/deliver`, { volunteer: name.trim() });
+  if (!r) lastDone = null;
+  busy = false;
+  await load();
+}
+document.addEventListener('pointerdown', e => {
+  const knob = e.target.closest('.slider-knob');
+  if (!knob || busy) return;
+  drag = grab(knob); drag.startX = e.clientX; busy = true;
+  knob.setPointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove', e => {
+  if (!drag) return;
+  drag.x = Math.max(0, Math.min(drag.max, e.clientX - drag.startX));
+  setSlide(drag, drag.x, false);
+});
+const release = () => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (d.x >= d.max * 0.85) return deliver(d);
+  setSlide(d, 0, true);
+  busy = false;
+  if (pendingRender) render();
+};
+document.addEventListener('pointerup', release);
+document.addEventListener('pointercancel', release);
 
 // ---------- events ----------
 document.addEventListener('click', async e => {
   const rb = e.target.closest('.role');
-  if (rb) { role = rb.dataset.role; store.set('br-role', role); $('#banner').classList.add('hidden'); return render(); }
+  if (rb) { role = rb.dataset.role; store.set('br-role', role); return render(); }
+  const knob = e.target.closest('.slider-knob');
+  if (knob) { if (e.detail === 0 && !busy) { busy = true; deliver(grab(knob)); } return; } // keyboard: Enter or Space
+  const dlg = e.target.closest('dialog');
+  if (dlg && e.target === dlg) return dlg.close();                                        // click on the backdrop
   const el = e.target.closest('[data-act]'); if (!el || el.tagName === 'INPUT') return;
   const { act, id } = el.dataset, v = { volunteer: name.trim() };
-  if (act === 'claim') { const r = await api('POST', `/bundles/${id}/claim`, v); if (r) say('Claimed. Head to the pickup point.'); }
-  else if (act === 'deliver') { const r = await api('POST', `/runs/${id}/deliver`, v); if (r) say('Delivered. Thank you!'); }
-  else if (act === 'reroute') { const r = await api('POST', `/runs/${id}/reroute`, v); if (r) say('Route updated.'); }
-  else if (act === 'release') { const r = await api('POST', `/runs/${id}/release`, v); if (r) say('Bundle returned to the pool.'); }
+  if (act === 'claim') {
+    const box = el.getBoundingClientRect();
+    const r = await api('POST', `/bundles/${id}/claim`, v);
+    if (r) { spark(box.left + box.width / 2, box.top + box.height / 2); lastDone = null; wantTicket = true; await load(); }
+  }
+  else if (act === 'reroute') { const r = await api('POST', `/runs/${id}/reroute`, v); if (r) say(`Re-routed. Head to ${el.dataset.alt}.`); }
+  else if (act === 'release') { const r = await api('POST', `/runs/${id}/release`, v); if (r) say('Bundle returned. Someone else can pick it up.'); }
   else if (act === 'need') await api('PUT', `/shelters/${id}/needs`, { type: el.dataset.type, qty: +el.dataset.to });
-  else if (act === 'reset' && confirm('Reset all demo data?')) { await api('POST', '/reset'); say('Demo data reset.'); }
+  else if (act === 'reset' && confirm('Reset all demo data?')) { const r = await api('POST', '/reset'); if (r) say('Demo data reset.'); }
+  else if (act === 'open') $('#' + el.dataset.dlg).showModal();
+  else if (act === 'close') el.closest('dialog').close();
+  else if (act === 'chip') { $('#dPoint').value = el.dataset.v; $('#dQty').focus(); }
+  else if (act === 'bump') {
+    const i = $('#' + el.dataset.for);
+    i.value = Math.min(+i.max || Infinity, Math.max(+i.min || 0, (+i.value || 0) + +el.dataset.step));
+  }
 });
 document.addEventListener('change', async e => {
   const el = e.target;
@@ -246,16 +690,28 @@ document.addEventListener('change', async e => {
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, d = Object.fromEntries(new FormData(f));
-  if (f.id === 'donateForm') { const r = await api('POST', '/bundles', d); if (r) say('Bundle added.'); }
-  if (f.id === 'shelterForm') { d.urgent = !!d.urgent; const r = await api('POST', '/shelters', d); if (r) say('Shelter added.'); }
-  document.activeElement && document.activeElement.blur();
+  if (f.id === 'nameForm') {
+    name = String(d.n || '').trim().slice(0, 24); store.set('br-name', name); $('#name').value = name;
+    document.activeElement && document.activeElement.blur();
+    return render();
+  }
+  if (f.id === 'donateForm') {
+    const r = await api('POST', '/bundles', d);
+    if (r) { say(`Added ${d.qty} ${d.type} at ${d.point.trim()}.`); f.reset(); f.closest('dialog').close(); }
+  }
+  if (f.id === 'shelterForm') {
+    d.urgent = !!d.urgent;
+    const r = await api('POST', '/shelters', d);
+    if (r) { say(`Added ${d.name.trim()}.`); f.reset(); f.closest('dialog').close(); }
+  }
   if (pendingRender) render();
 });
 document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender) render(); }, 50));
 $('#name').value = name;
-$('#name').addEventListener('input', e => { name = e.target.value; store.set('br-name', name); });
+$('#name').addEventListener('input', e => { name = e.target.value; store.set('br-name', name); $('#avatar').textContent = initial(name); });
 $('#name').addEventListener('change', () => { pendingRender = false; render(); });
 
+chrome();
 lucide.createIcons();
 connect();
 </script>
