@@ -1,72 +1,142 @@
-// Run: npm test   (uses a throwaway database)
-process.env.DB_FILE = require('path').join(require('os').tmpdir(), `br-test-${Date.now()}.db`);
+// Run: npm test
+// Needs AWS credentials (AWS_PROFILE and AWS_REGION, or the defaults): the tests create their own throwaway
+// tables, blanket-run-test-<time>-*, run against them, and delete them at the end.
+process.env.TABLE_PREFIX = `blanket-run-test-${Date.now()}`;
 const assert = require('assert');
+const { DynamoDBClient, CreateTableCommand, DeleteTableCommand, waitUntilTableExists } = require('@aws-sdk/client-dynamodb');
+const { TABLES, tableName } = require('./tables');
+const store = require('./store');
 const app = require('./server');
 
+const ddb = new DynamoDBClient({ region: store.region() });
+const createTables = () => Promise.all(Object.entries(TABLES).map(async ([table, { partitionKey: pk, sortKey: sk }]) => {
+  const TableName = tableName(table), keys = [pk, sk].filter(Boolean);
+  await ddb.send(new CreateTableCommand({
+    TableName, BillingMode: 'PAY_PER_REQUEST',
+    AttributeDefinitions: keys.map(k => ({ AttributeName: k.name, AttributeType: k.type })),
+    KeySchema: keys.map((k, i) => ({ AttributeName: k.name, KeyType: i ? 'RANGE' : 'HASH' })),
+  }));
+  await waitUntilTableExists({ client: ddb, maxWaitTime: 180 }, { TableName });
+}));
+const deleteTables = () => Promise.allSettled(Object.keys(TABLES).map(t => ddb.send(new DeleteTableCommand({ TableName: tableName(t) }))));
+
 (async () => {
-  const srv = app.listen(0);
-  const base = `http://localhost:${srv.address().port}/api`;
-  const call = async (method, url, body) => {
-    const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-    return { status: r.status, body: await r.json() };
-  };
-  const state = async () => (await call('GET', '/state')).body;
+  // 0. The routing rule, no AWS needed: most remaining need wins; an urgent shelter wins only a tie.
+  const need = (j) => ({ blankets: { qty: 0 }, jackets: { qty: j } });
+  const world = { runs: [], shelters: [{ id: 1, urgent: true, needs: need(5) }, { id: 2, urgent: false, needs: need(12) }, { id: 3, urgent: false, needs: need(5) }] };
+  assert.strictEqual(store.suggest(world, 'jackets').id, 2);
+  world.shelters[1].needs.jackets.qty = 5;
+  assert.strictEqual(store.suggest(world, 'jackets').id, 1, 'a tie goes to the urgent shelter');
+  world.runs.push({ id: 9, shelterId: 1, type: 'jackets', qty: 3 });
+  assert.strictEqual(store.suggest(world, 'jackets').id, 2, 'jackets already on the way count against a shelter');
+  console.log('ok  routing: most remaining need first, urgency breaks ties');
 
-  // 1. Twenty volunteers hit Claim on bundle 1 at once: exactly one wins.
-  const results = await Promise.all(Array.from({ length: 20 }, (_, i) => call('POST', '/bundles/1/claim', { volunteer: 'V' + i })));
-  const wins = results.filter(r => r.status === 200), losses = results.filter(r => r.status === 409);
-  assert.strictEqual(wins.length, 1, 'exactly one claim should win');
-  assert.strictEqual(losses.length, 19);
-  assert(losses.every(r => r.body.code === 'ALREADY_CLAIMED'));
-  console.log('ok  20 simultaneous claims -> 1 winner, 19 rejected');
+  console.log(`..  creating throwaway tables ${process.env.TABLE_PREFIX}-* in ${store.region()}`);
+  try { await createTables(); }
+  catch (e) {
+    await deleteTables();
+    console.error(`\nCould not create DynamoDB test tables (${e.name}: ${e.message}).\nSign in to AWS, set AWS_PROFILE and AWS_REGION, and run npm test again.`);
+    process.exit(1);
+  }
+  let srv;
+  try {
+    await store.seedIfEmpty();
+    srv = app.listen(0);
+    const base = `http://localhost:${srv.address().port}/api`;
+    const call = async (method, url, body) => {
+      const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+      return { status: r.status, body: await r.json() };
+    };
+    const state = async () => (await call('GET', '/state')).body;
 
-  // 2. Winner got a destination (Night Shelter needs blankets).
-  let s = await state();
-  const run = s.runs[0];
-  assert.strictEqual(run.shelterName, 'Night Shelter');
-  console.log('ok  winner routed to', run.shelterName);
+    // 1. Twenty volunteers hit Claim on bundle 1 at once: exactly one wins.
+    const results = await Promise.all(Array.from({ length: 20 }, (_, i) => call('POST', '/bundles/1/claim', { volunteer: 'V' + i })));
+    const wins = results.filter(r => r.status === 200), losses = results.filter(r => r.status === 409);
+    assert.strictEqual(wins.length, 1, 'exactly one claim should win');
+    assert.strictEqual(losses.length, 19);
+    assert(losses.every(r => r.body.code === 'ALREADY_CLAIMED'));
+    console.log('ok  20 simultaneous claims -> 1 winner, 19 rejected');
 
-  // 3. Someone else cannot deliver the winner's run.
-  const bad = await call('POST', `/runs/${run.id}/deliver`, { volunteer: 'intruder' });
-  assert.strictEqual(bad.status, 403);
-  console.log('ok  other volunteers cannot touch the run');
+    // 2. Winner got a destination (Night Shelter needs blankets).
+    let s = await state();
+    const run = s.runs[0];
+    assert.strictEqual(run.shelterName, 'Night Shelter');
+    console.log('ok  winner routed to', run.shelterName);
 
-  // 4. A volunteer with an active run cannot claim a second bundle.
-  const second = await call('POST', '/bundles/2/claim', { volunteer: run.volunteer });
-  assert.strictEqual(second.status, 409);
-  assert.strictEqual(second.body.code, 'HAS_ACTIVE_RUN');
-  console.log('ok  one active run per volunteer');
+    // 3. Someone else cannot deliver the winner's run.
+    const bad = await call('POST', `/runs/${run.id}/deliver`, { volunteer: 'intruder' });
+    assert.strictEqual(bad.status, 403);
+    console.log('ok  other volunteers cannot touch the run');
 
-  // 5. Shelter no longer needs blankets -> volunteer is alerted with an alternative.
-  await call('PUT', '/shelters/1/needs', { type: 'blankets', qty: 0 });
-  s = await state();
-  assert(s.runs[0].alert, 'run should be alerted');
-  assert.strictEqual(s.runs[0].alert.altName, 'Rain Basera');
-  console.log('ok  need dropped to 0 -> alert, suggests', s.runs[0].alert.altName);
+    // 4. A volunteer with an active run cannot claim a second bundle.
+    const second = await call('POST', '/bundles/2/claim', { volunteer: run.volunteer });
+    assert.strictEqual(second.status, 409);
+    assert.strictEqual(second.body.code, 'HAS_ACTIVE_RUN');
+    console.log('ok  one active run per volunteer');
 
-  // 6. Re-route, then deliver; need goes down and alert clears.
-  assert.strictEqual((await call('POST', `/runs/${run.id}/reroute`, { volunteer: run.volunteer })).status, 200);
-  assert.strictEqual((await call('POST', `/runs/${run.id}/deliver`, { volunteer: run.volunteer })).status, 200);
-  s = await state();
-  const rain = s.shelters.find(x => x.name === 'Rain Basera');
-  assert.strictEqual(rain.needs.blankets.qty, 0); // needed 10, delivered 15
-  assert.strictEqual(s.delivered.q, 15);
-  console.log('ok  re-route + deliver updates shelter need and totals');
+    // 5. Shelter no longer needs blankets -> volunteer is alerted with an alternative.
+    await call('PUT', '/shelters/1/needs', { type: 'blankets', qty: 0 });
+    s = await state();
+    assert(s.runs[0].alert, 'run should be alerted');
+    assert.strictEqual(s.runs[0].alert.altName, 'Rain Basera');
+    console.log('ok  need dropped to 0 -> alert, suggests', s.runs[0].alert.altName);
 
-  // 7. Release puts a bundle back in the pool for others.
-  await call('POST', '/bundles/3/claim', { volunteer: 'Zed' });
-  s = await state();
-  await call('POST', `/runs/${s.runs[0].id}/release`, { volunteer: 'Zed' });
-  s = await state();
-  assert.strictEqual(s.bundles.find(b => b.id === 3).status, 'AVAILABLE');
-  console.log('ok  released bundle is claimable again');
+    // 6. Re-route, then deliver; need goes down and alert clears.
+    assert.strictEqual((await call('POST', `/runs/${run.id}/reroute`, { volunteer: run.volunteer })).status, 200);
+    assert.strictEqual((await call('POST', `/runs/${run.id}/deliver`, { volunteer: run.volunteer })).status, 200);
+    s = await state();
+    const rain = s.shelters.find(x => x.name === 'Rain Basera');
+    assert.strictEqual(rain.needs.blankets.qty, 0); // needed 10, delivered 15
+    assert.strictEqual(s.delivered.q, 15);
+    console.log('ok  re-route + deliver updates shelter need and totals');
 
-  // 8. Input validation.
-  assert.strictEqual((await call('POST', '/bundles', { point: '', type: 'blankets', qty: 5 })).status, 400);
-  assert.strictEqual((await call('PUT', '/shelters/1/needs', { type: 'socks', qty: 5 })).status, 400);
-  console.log('ok  bad input rejected');
+    // 7. Release puts a bundle back in the pool for others.
+    await call('POST', '/bundles/3/claim', { volunteer: 'Zed' });
+    s = await state();
+    await call('POST', `/runs/${s.runs[0].id}/release`, { volunteer: 'Zed' });
+    s = await state();
+    assert.strictEqual(s.bundles.find(b => b.id === 3).status, 'AVAILABLE');
+    console.log('ok  released bundle is claimable again');
 
-  srv.close();
-  console.log('\nAll backend tests passed');
+    // 8. Input validation.
+    assert.strictEqual((await call('POST', '/bundles', { point: '', type: 'blankets', qty: 5 })).status, 400);
+    assert.strictEqual((await call('PUT', '/shelters/1/needs', { type: 'socks', qty: 5 })).status, 400);
+    console.log('ok  bad input rejected');
+
+    // 9. A cold night flags shelters that still need things; a fully covered shelter stays unflagged.
+    await call('POST', '/shelters', { name: 'Covered Home', blankets: 0, jackets: 0 });
+    assert.strictEqual((await call('POST', '/weather/simulate', { lowC: 2 })).status, 200);
+    s = await state();
+    assert.strictEqual(s.weather.cold, true);
+    assert.strictEqual(s.weather.simulated, true);
+    assert.strictEqual(s.shelters.find(x => x.name === 'Covered Home').coldUrgent, false);
+    assert(s.shelters.filter(x => x.name !== 'Covered Home').every(x => x.coldUrgent));
+    assert(s.activity.some(a => a.msg.startsWith('Cold night ahead')));
+    console.log('ok  cold night flags shelters that still need things');
+
+    // 10. Routing stays need-first on a cold night: 6 jackets go to Rain Basera (needs 12),
+    //     not to urgent Night Shelter (needs 5).
+    assert.strictEqual((await call('POST', '/bundles/2/claim', { volunteer: 'Frost' })).status, 200);
+    s = await state();
+    const frost = s.runs.find(r => r.volunteer === 'Frost');
+    assert.strictEqual(frost.shelterName, 'Rain Basera');
+    await call('POST', `/runs/${frost.id}/release`, { volunteer: 'Frost' });
+    console.log('ok  routing stays need-first on a cold night');
+
+    // 11. Stopping the simulation clears the flags; bad temperatures are rejected.
+    await call('POST', '/weather/simulate', { lowC: null });
+    s = await state();
+    assert.strictEqual(s.weather.cold, false);
+    assert(s.shelters.every(x => !x.coldUrgent));
+    assert.strictEqual((await call('POST', '/weather/simulate', { lowC: 'cold' })).status, 400);
+    assert.strictEqual((await call('POST', '/weather/simulate', { lowC: '' })).status, 400);
+    console.log('ok  stopping the simulation clears cold-night flags');
+
+    console.log('\nAll backend tests passed');
+  } finally {
+    if (srv) srv.close();
+    await deleteTables();
+    console.log('..  deleted the test tables');
+  }
   process.exit(0);
 })().catch(e => { console.error('FAILED:', e.message); process.exit(1); });

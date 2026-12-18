@@ -1,119 +1,77 @@
-// Blanket Run – backend (Express + SQLite)
-// The claim step is one conditional UPDATE, the same idea as a DynamoDB
-// conditional write (ConditionExpression: status = AVAILABLE).
+// Blanket Run – backend (Express + DynamoDB)
+// Data lives in DynamoDB (store.js, tables in tables.js). A claim is one transaction whose bundle update
+// carries ConditionExpression "status = AVAILABLE", so only one volunteer can win a bundle.
 const express = require('express');
-const Database = require('better-sqlite3');
 const path = require('path');
+const store = require('./store');
+const { tableName } = require('./tables');
 
 const PORT = process.env.PORT || 3000;
-const DB_FILE = process.env.DB_FILE || path.join(__dirname, 'blanketrun.db');
-const db = new Database(DB_FILE);
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
 
-db.exec(`
-CREATE TABLE IF NOT EXISTS shelters(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, urgent INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS needs(
-  shelter_id INTEGER NOT NULL REFERENCES shelters(id), type TEXT NOT NULL,
-  qty INTEGER NOT NULL, original INTEGER NOT NULL, PRIMARY KEY(shelter_id,type));
-CREATE TABLE IF NOT EXISTS bundles(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, point TEXT NOT NULL, type TEXT NOT NULL,
-  qty INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'AVAILABLE',
-  claimed_by TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
-CREATE TABLE IF NOT EXISTS runs(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, bundle_id INTEGER NOT NULL REFERENCES bundles(id),
-  volunteer TEXT NOT NULL, shelter_id INTEGER REFERENCES shelters(id),
-  status TEXT NOT NULL DEFAULT 'ACTIVE', alert TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
-CREATE TABLE IF NOT EXISTS activity(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL DEFAULT (datetime('now')),
-  kind TEXT NOT NULL, msg TEXT NOT NULL);
-`);
+// ---------- weather: on a cold night, shelters that still need things are flagged ----------
+// Routing is not changed: suggest() ranks by remaining need, and every shelter it could pick
+// still needs something, so the flag is for people (tags, list order, alerts), not the ranking.
+const WEATHER = {
+  place: process.env.WEATHER_PLACE || 'Delhi',
+  lat: Number(process.env.WEATHER_LAT || 28.61),
+  lon: Number(process.env.WEATHER_LON || 77.21),
+  coldC: Number(process.env.COLD_NIGHT_C || 8),       // a low at or below this is a cold night
+};
+const weather = { lowC: null, checkedAt: null, error: null, simulatedLowC: null };
+const lowTonight = () => weather.simulatedLowC ?? weather.lowC;
+const isColdNight = () => lowTonight() != null && lowTonight() <= WEATHER.coldC;
+const fmtC = c => `${Math.round(c)}°C`;
+const stillNeeds = s => store.TYPES.some(t => s.needs[t].qty > 0);
 
-const TYPES = ['blankets', 'jackets'];
-const note = (kind, msg) => db.prepare('INSERT INTO activity(kind,msg) VALUES(?,?)').run(kind, msg);
-
-function seed() {
-  const s = db.prepare('INSERT INTO shelters(name,urgent) VALUES(?,?)');
-  const n = db.prepare('INSERT INTO needs(shelter_id,type,qty,original) VALUES(?,?,?,?)');
-  [['Night Shelter', 1, 20, 5], ['Rain Basera', 0, 10, 12], ["Children's Home", 0, 0, 10]].forEach(([name, u, b, j]) => {
-    const id = s.run(name, u).lastInsertRowid;
-    n.run(id, 'blankets', b, b); n.run(id, 'jackets', j, j);
-  });
-  const b = db.prepare('INSERT INTO bundles(point,type,qty) VALUES(?,?,?)');
-  [['School Gate', 'blankets', 15], ['School Gate', 'jackets', 6], ['Shiv Mandir', 'blankets', 8],
-   ['Shiv Mandir', 'jackets', 10], ['Corner Kirana', 'blankets', 12]].forEach(r => b.run(...r));
-  note('info', 'Demo data loaded');
-}
-if (!db.prepare('SELECT COUNT(*) c FROM shelters').get().c) seed();
-
-// ---------- helpers ----------
-const activeRuns = () => db.prepare(`SELECT r.*, b.type, b.qty, b.point FROM runs r
-  JOIN bundles b ON b.id=r.bundle_id WHERE r.status='ACTIVE' ORDER BY r.id`).all();
-
-function reserved(shelterId, type, exceptRunId = 0) {
-  return db.prepare(`SELECT COALESCE(SUM(b.qty),0) q FROM runs r JOIN bundles b ON b.id=r.bundle_id
-    WHERE r.status='ACTIVE' AND r.shelter_id=? AND b.type=? AND r.id<>?`).get(shelterId, type, exceptRunId).q;
-}
-function remaining(shelterId, type, exceptRunId = 0) {
-  const n = db.prepare('SELECT qty FROM needs WHERE shelter_id=? AND type=?').get(shelterId, type);
-  return (n ? n.qty : 0) - reserved(shelterId, type, exceptRunId);
-}
-function suggest(type, skipShelterId = 0, exceptRunId = 0) {
-  let best = null, bestRem = 0;
-  for (const s of db.prepare('SELECT * FROM shelters ORDER BY urgent DESC, id').all()) {
-    if (s.id === skipShelterId) continue;
-    const r = remaining(s.id, type, exceptRunId);
-    if (r > bestRem) { best = s; bestRem = r; }
+// Lowest temperature over the next 24 hours from Open-Meteo (free, no key, worldwide).
+async function checkWeather() {
+  const before = isColdNight();
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${WEATHER.lat}&longitude=${WEATHER.lon}` +
+      '&hourly=temperature_2m&timeformat=unixtime&forecast_days=2';
+    const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const { hourly } = await r.json();
+    const now = Date.now() / 1000;
+    const temps = hourly.time.map((t, i) => [t, hourly.temperature_2m[i]])
+      .filter(([t, c]) => t >= now - 3600 && t <= now + 24 * 3600 && c != null).map(([, c]) => c);
+    if (!temps.length) throw new Error('no hourly temperatures in the forecast');
+    weather.lowC = Math.round(Math.min(...temps) * 10) / 10;
+    weather.error = null;
+  } catch (e) {
+    console.error('weather:', e.message);
+    weather.error = 'Could not reach the forecast service. Showing the last known forecast.';
   }
-  return best;
+  weather.checkedAt = new Date().toISOString();
+  await weatherChanged(before);
 }
-const shelterName = id => (db.prepare('SELECT name FROM shelters WHERE id=?').get(id) || {}).name;
 
-// After any change, make sure every active run still goes somewhere useful.
-function recheck() {
-  const used = {}; // shelter|type -> qty already counted by earlier runs
-  for (const r of activeRuns()) {
-    if (r.shelter_id == null) {
-      const alt = suggest(r.type, 0, r.id);
-      if (alt) { db.prepare('UPDATE runs SET shelter_id=?, alert=NULL WHERE id=?').run(alt.id, r.id); r.shelter_id = alt.id; }
-      else continue;
-    }
-    const key = r.shelter_id + '|' + r.type;
-    const need = db.prepare('SELECT qty FROM needs WHERE shelter_id=? AND type=?').get(r.shelter_id, r.type).qty;
-    const before = used[key] || 0;
-    used[key] = before + r.qty;
-    if (need - before <= 0) {
-      if (!r.alert) {
-        const alt = suggest(r.type, r.shelter_id, r.id);
-        db.prepare('UPDATE runs SET alert=? WHERE id=?').run(JSON.stringify({ from: shelterName(r.shelter_id), alt: alt ? alt.id : null }), r.id);
-        note('alert', `${r.volunteer} alerted: ${shelterName(r.shelter_id)} no longer needs ${r.type}`);
-      }
-    } else if (r.alert) {
-      db.prepare('UPDATE runs SET alert=NULL WHERE id=?').run(r.id);
+async function weatherChanged(wasCold) {
+  const cold = isColdNight();
+  if (cold !== wasCold) {
+    if (cold) {
+      const names = (await store.shelters()).filter(stillNeeds).map(s => s.name);
+      await store.note('alert', `Cold night ahead: ${fmtC(lowTonight())} in ${WEATHER.place}. ` +
+        (names.length ? `${names.join(', ')} still ${names.length === 1 ? 'needs' : 'need'} blankets or jackets` : 'Every shelter is covered'));
+    } else {
+      await store.note('info', `Cold-night alert over: the low in ${WEATHER.place} is ${fmtC(lowTonight())}`);
     }
   }
+  broadcast();
 }
 
-function snapshot() {
-  const shelters = db.prepare('SELECT * FROM shelters ORDER BY urgent DESC, id').all().map(s => ({
-    id: s.id, name: s.name, urgent: !!s.urgent,
-    needs: Object.fromEntries(TYPES.map(t => {
-      const n = db.prepare('SELECT qty, original FROM needs WHERE shelter_id=? AND type=?').get(s.id, t) || { qty: 0, original: 0 };
-      return [t, { qty: n.qty, original: n.original, onTheWay: reserved(s.id, t) }];
-    }))
-  }));
-  const runs = activeRuns().map(r => ({
-    id: r.id, bundleId: r.bundle_id, volunteer: r.volunteer, shelterId: r.shelter_id,
-    shelterName: r.shelter_id ? shelterName(r.shelter_id) : null, type: r.type, qty: r.qty, point: r.point,
-    alert: r.alert ? { ...JSON.parse(r.alert), altName: JSON.parse(r.alert).alt ? shelterName(JSON.parse(r.alert).alt) : null } : null
-  }));
-  return {
-    bundles: db.prepare("SELECT * FROM bundles WHERE status<>'DELIVERED' ORDER BY id").all(),
-    delivered: db.prepare("SELECT COALESCE(SUM(qty),0) q, COUNT(*) n FROM bundles WHERE status='DELIVERED'").get(),
-    shelters, runs,
-    activity: db.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT 25').all()
+// The store's snapshot plus what only this server knows: the weather and the cold-night flags.
+async function state() {
+  const snap = await store.snapshot();
+  const cold = isColdNight();
+  snap.shelters = snap.shelters
+    .map(s => ({ ...s, coldUrgent: cold && stillNeeds(s) }))
+    .sort((a, b) => b.urgent - a.urgent || b.coldUrgent - a.coldUrgent || a.id - b.id);
+  snap.weather = {
+    place: WEATHER.place, coldC: WEATHER.coldC, lowC: lowTonight(), forecastLowC: weather.lowC,
+    simulated: weather.simulatedLowC != null, cold, checkedAt: weather.checkedAt, error: weather.error,
   };
+  return snap;
 }
 
 // ---------- live updates (Server-Sent Events) ----------
@@ -125,23 +83,29 @@ const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-const fail = (res, code, status, error) => { res.status(status).json({ code, error }); }; // returns undefined on purpose
-const cleanName = v => String(v || '').trim().slice(0, 24);
-const mutate = fn => (req, res) => {
-  try {
-    const out = db.transaction(() => fn(req, res))();
-    if (out !== undefined) { recheckAndSend(res, out); }
-  } catch (e) { console.error(e); fail(res, 'SERVER', 500, 'Something went wrong'); }
+const sendError = (res, e) => {
+  if (e instanceof store.AppError) {
+    if (e.broadcast) broadcast();
+    return res.status(e.status).json({ code: e.code, error: e.message });
+  }
+  console.error(e);
+  res.status(500).json({ code: 'SERVER', error: 'Something went wrong' });
 };
-function recheckAndSend(res, out) {
-  db.transaction(recheck)();
-  broadcast();
-  res.json(out === true ? { ok: true } : out);
-}
+// Every change: do it, re-check active runs, tell every screen, answer.
+const mutate = fn => async (req, res) => {
+  try {
+    const out = await fn(req);
+    await store.recheck();
+    broadcast();
+    res.json(out === undefined ? { ok: true } : out);
+  } catch (e) { sendError(res, e); }
+};
 
-app.get('/api/state', (_req, res) => res.json(snapshot()));
+app.get('/api/state', async (_req, res) => {
+  try { res.json(await state()); } catch (e) { sendError(res, e); }
+});
 app.get('/api/events', (req, res) => {
-  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
   res.flushHeaders(); res.write('retry: 2000\n\n');
   clients.add(res);
   const ping = setInterval(() => res.write(': ping\n\n'), 25000);
@@ -149,96 +113,53 @@ app.get('/api/events', (req, res) => {
 });
 
 // Coordinator: log a donation bundle at a collection point
-app.post('/api/bundles', mutate((req, res) => {
-  const { point, type } = req.body, qty = parseInt(req.body.qty, 10);
-  if (!String(point || '').trim() || !TYPES.includes(type) || !(qty > 0 && qty <= 500)) return fail(res, 'BAD_INPUT', 400, 'Give a place, a type and a quantity from 1 to 500.');
-  const info = db.prepare('INSERT INTO bundles(point,type,qty) VALUES(?,?,?)').run(String(point).trim().slice(0, 40), type, qty);
-  note('info', `New bundle #${info.lastInsertRowid}: ${qty} ${type} at ${String(point).trim()}`);
-  return { id: info.lastInsertRowid };
-}));
+app.post('/api/bundles', mutate(req => store.addBundle(req.body)));
+// Volunteer: claim a bundle. Only one caller can flip it from AVAILABLE to CLAIMED.
+app.post('/api/bundles/:id/claim', mutate(req => store.claim(req.params.id, req.body.volunteer)));
+// Volunteer: finish, change course, or give back their own run
+app.post('/api/runs/:id/deliver', mutate(req => store.deliver(req.params.id, req.body.volunteer)));
+app.post('/api/runs/:id/reroute', mutate(req => store.reroute(req.params.id, req.body.volunteer)));
+app.post('/api/runs/:id/release', mutate(req => store.release(req.params.id, req.body.volunteer)));
+// Coordinator: change what a shelter needs, or add a shelter
+app.put('/api/shelters/:id/needs', mutate(req => store.setNeed(req.params.id, req.body.type, req.body.qty)));
+app.post('/api/shelters', mutate(req => store.addShelter(req.body)));
 
-// Volunteer: claim a bundle. The WHERE clause is the whole trick: only one caller can flip AVAILABLE -> CLAIMED.
-app.post('/api/bundles/:id/claim', mutate((req, res) => {
-  const v = cleanName(req.body.volunteer), id = +req.params.id;
-  if (!v) return fail(res, 'BAD_INPUT', 400, 'Enter your name first.');
-  if (db.prepare("SELECT 1 FROM runs WHERE volunteer=? AND status='ACTIVE'").get(v))
-    return fail(res, 'HAS_ACTIVE_RUN', 409, 'Finish your current run before taking another.');
-  const won = db.prepare("UPDATE bundles SET status='CLAIMED', claimed_by=? WHERE id=? AND status='AVAILABLE'").run(v, id);
-  if (won.changes === 0) {
-    const b = db.prepare('SELECT claimed_by, status FROM bundles WHERE id=?').get(id);
-    if (!b) return fail(res, 'NOT_FOUND', 404, 'That bundle no longer exists.');
-    note('reject', `${v} tried to claim #${id} but it was already ${b.status.toLowerCase()}${b.claimed_by ? ' by ' + b.claimed_by : ''}`);
-    broadcast();
-    return fail(res, 'ALREADY_CLAIMED', 409, `Too late. ${b.claimed_by || 'Someone'} claimed it first.`);
-  }
-  const b = db.prepare('SELECT * FROM bundles WHERE id=?').get(id);
-  const dest = suggest(b.type);
-  const run = db.prepare('INSERT INTO runs(bundle_id,volunteer,shelter_id) VALUES(?,?,?)').run(id, v, dest ? dest.id : null);
-  note('ok', `${v} claimed #${id} (${b.qty} ${b.type}) → ${dest ? dest.name : 'no shelter needs this yet'}`);
-  return { runId: run.lastInsertRowid };
-}));
-
-function ownRun(req, res) {
-  const run = db.prepare("SELECT * FROM runs WHERE id=? AND status='ACTIVE'").get(+req.params.id);
-  if (!run) { fail(res, 'NOT_FOUND', 404, 'That run is not active.'); return null; }
-  if (run.volunteer !== cleanName(req.body.volunteer)) { fail(res, 'FORBIDDEN', 403, 'This run belongs to another volunteer.'); return null; }
-  return run;
-}
-
-app.post('/api/runs/:id/deliver', mutate((req, res) => {
-  const run = ownRun(req, res); if (!run) return;
-  if (!run.shelter_id) return fail(res, 'NO_DEST', 409, 'No shelter needs this yet. Return it to the pool or wait.');
-  const b = db.prepare('SELECT * FROM bundles WHERE id=?').get(run.bundle_id);
-  db.prepare('UPDATE needs SET qty=MAX(0,qty-?) WHERE shelter_id=? AND type=?').run(b.qty, run.shelter_id, b.type);
-  db.prepare("UPDATE bundles SET status='DELIVERED' WHERE id=?").run(b.id);
-  db.prepare("UPDATE runs SET status='DONE', alert=NULL WHERE id=?").run(run.id);
-  note('ok', `${run.volunteer} delivered ${b.qty} ${b.type} to ${shelterName(run.shelter_id)}`);
-  return true;
-}));
-
-app.post('/api/runs/:id/reroute', mutate((req, res) => {
-  const run = ownRun(req, res); if (!run) return;
-  const b = db.prepare('SELECT * FROM bundles WHERE id=?').get(run.bundle_id);
-  const alt = suggest(b.type, run.shelter_id, run.id);
-  if (!alt) return fail(res, 'NO_ALT', 409, 'No other shelter needs this right now.');
-  db.prepare('UPDATE runs SET shelter_id=?, alert=NULL WHERE id=?').run(alt.id, run.id);
-  note('info', `${run.volunteer} re-routed to ${alt.name}`);
-  return true;
-}));
-
-app.post('/api/runs/:id/release', mutate((req, res) => {
-  const run = ownRun(req, res); if (!run) return;
-  db.prepare("UPDATE runs SET status='CANCELLED', alert=NULL WHERE id=?").run(run.id);
-  db.prepare("UPDATE bundles SET status='AVAILABLE', claimed_by=NULL WHERE id=?").run(run.bundle_id);
-  note('info', `${run.volunteer} returned bundle #${run.bundle_id} to the pool`);
-  return true;
-}));
-
-// Coordinator: change what a shelter needs
-app.put('/api/shelters/:id/needs', mutate((req, res) => {
-  const { type } = req.body, qty = parseInt(req.body.qty, 10), id = +req.params.id;
-  if (!TYPES.includes(type) || !(qty >= 0 && qty <= 1000)) return fail(res, 'BAD_INPUT', 400, 'Pick a type and a quantity of 0 or more.');
-  if (!db.prepare('SELECT 1 FROM shelters WHERE id=?').get(id)) return fail(res, 'NOT_FOUND', 404, 'No such shelter.');
-  db.prepare('UPDATE needs SET qty=?, original=MAX(original,?) WHERE shelter_id=? AND type=?').run(qty, qty, id, type);
-  note('info', `Coordinator set ${shelterName(id)} ${type} need to ${qty}`);
-  return true;
-}));
-
-app.post('/api/shelters', mutate((req, res) => {
-  const name = String(req.body.name || '').trim().slice(0, 40);
-  const b = parseInt(req.body.blankets, 10) || 0, j = parseInt(req.body.jackets, 10) || 0;
-  if (!name) return fail(res, 'BAD_INPUT', 400, 'Give the shelter a name.');
-  const id = db.prepare('INSERT INTO shelters(name,urgent) VALUES(?,?)').run(name, req.body.urgent ? 1 : 0).lastInsertRowid;
-  db.prepare('INSERT INTO needs VALUES(?,?,?,?)').run(id, 'blankets', b, b);
-  db.prepare('INSERT INTO needs VALUES(?,?,?,?)').run(id, 'jackets', j, j);
-  note('info', `Shelter added: ${name}`);
-  return { id };
-}));
-
-app.post('/api/reset', (_req, res) => {
-  db.transaction(() => { ['activity', 'runs', 'bundles', 'needs', 'shelters'].forEach(t => db.exec(`DELETE FROM ${t}`)); db.exec("DELETE FROM sqlite_sequence"); seed(); })();
-  broadcast(); res.json({ ok: true });
+// Coordinator: refresh the forecast now, or simulate a night's low for a demo (lowC: null stops it)
+app.post('/api/weather/check', async (_req, res) => {
+  try { await checkWeather(); res.json({ ok: true }); } catch (e) { sendError(res, e); }
+});
+app.post('/api/weather/simulate', async (req, res) => {
+  const v = req.body.lowC, n = Number(v);
+  if (v != null && (v === '' || !Number.isFinite(n) || n < -40 || n > 50))
+    return res.status(400).json({ code: 'BAD_INPUT', error: 'Give a temperature from -40 to 50 °C, or null to stop simulating.' });
+  try {
+    const before = isColdNight();
+    weather.simulatedLowC = v == null ? null : n;
+    await store.note('info', v == null ? 'Stopped simulating the weather' : `Simulating a ${fmtC(n)} night for a demo`);
+    await weatherChanged(before);
+    res.json({ ok: true });
+  } catch (e) { sendError(res, e); }
 });
 
-if (require.main === module) app.listen(PORT, () => console.log(`Blanket Run on http://localhost:${PORT}`));
+app.post('/api/reset', async (_req, res) => {
+  try { await store.reset(); broadcast(); res.json({ ok: true }); } catch (e) { sendError(res, e); }
+});
+
+// Plain-language reasons the app cannot reach its tables, for the startup message.
+function explain(e) {
+  if (e.name === 'ResourceNotFoundException')
+    return `DynamoDB table ${tableName('shelters')} was not found in ${store.region()}. Deploy the tables (see infra/) or set TABLE_PREFIX and AWS_REGION.`;
+  if (e.name === 'CredentialsProviderError' || /credential/i.test(e.message))
+    return 'No AWS credentials found. Sign in (for example `aws sso login --profile <name>`) and set AWS_PROFILE.';
+  if (e.name === 'UnrecognizedClientException' || e.name === 'ExpiredTokenException')
+    return 'The AWS credentials were rejected or have expired. Sign in again.';
+  return e.message;
+}
+
+async function start() {
+  await store.seedIfEmpty();
+  app.listen(PORT, () => console.log(`Blanket Run on http://localhost:${PORT} (DynamoDB ${tableName('*')} in ${store.region()})`));
+  if (process.env.WEATHER !== 'off') { checkWeather(); setInterval(checkWeather, 30 * 60 * 1000); }
+}
+if (require.main === module) start().catch(e => { console.error('Blanket Run could not start:', explain(e)); process.exit(1); });
 module.exports = app;

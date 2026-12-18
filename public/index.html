@@ -118,6 +118,30 @@ tailwind.config = { theme: { extend: {
   .tag { font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
   .tag-urgent { color: var(--brick); background: #FBE6E1; }
   .tag-alert { color: var(--gold-deep); background: var(--gold-soft); }
+  .tag-cold { color: #245B82; background: #E2EDF6; }
+  .tag-calm { color: var(--mute); background: var(--fog); }
+
+  /* Cold night */
+  .cold { display: flex; gap: 12px; align-items: flex-start; padding: 14px 18px; border-radius: 16px; background: #E2EDF6; border: 1px solid #C3D8EA; }
+  .cold-ico, .wx-ico { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 12px; }
+  .cold-ico { background: #fff; color: #245B82; }
+  .wx-ico { background: var(--fog); color: var(--mute); }
+  .wx-ico.is-cold { background: #E2EDF6; color: #245B82; }
+  .cold-ico svg, .wx-ico svg { width: 20px; height: 20px; }
+
+  /* Race test */
+  .rdots { display: grid; gap: 6px; }
+  .rdot { aspect-ratio: 1; border-radius: 50%; background: #DDE2EA; transition: background-color .2s, transform .25s var(--ease); }
+  .rdot.won { background: var(--gold); transform: scale(1.3); box-shadow: 0 0 0 3px rgba(244,165,28,.3); }
+  .rdot.lost { background: #8A94A8; }
+  .rdot.err { background: var(--brick); }
+  .rstat { padding: 10px 12px; border-radius: 12px; background: var(--fog); }
+  .rstat dt { font-size: .8125rem; color: var(--mute); }
+  .rstat dd { font-stretch: 116%; font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .verdict { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; }
+  .verdict svg { width: 18px; height: 18px; flex: none; margin-top: 2px; }
+  .verdict.ok { background: #E3F2EA; color: #1F5A3F; }
+  .verdict.bad { background: #FBE6E1; color: var(--brick); }
 
   /* The run ticket: the one bold thing on the volunteer screen */
   .ticket { position: relative; overflow: hidden; color: #fff; border-radius: 22px; background-color: var(--night);
@@ -314,6 +338,32 @@ tailwind.config = { theme: { extend: {
   </div>
 </dialog>
 
+<dialog id="dlgRace" class="sheet" aria-labelledby="tRace">
+  <div class="sheet-inner">
+    <div class="sheet-head">
+      <div><h2 id="tRace" class="wide text-xl font-semibold">Race test</h2>
+        <p class="text-mute mt-1">Simulated volunteers all tap Claim on the same bundle at once. Exactly one should get it.</p></div>
+      <button type="button" data-act="close" class="iconbtn" aria-label="Close"><i data-lucide="x"></i></button>
+    </div>
+    <form id="raceForm" class="sheet-body space-y-6">
+      <div>
+        <label for="rBundle" class="flabel">Bundle</label>
+        <select id="rBundle" name="bundle" class="field" required autofocus></select>
+      </div>
+      <div>
+        <label for="rCount" class="flabel">Volunteers</label>
+        <div class="stepper stepper-lg">
+          <button type="button" data-act="bump" data-for="rCount" data-step="-10" aria-label="Ten fewer"><i data-lucide="minus"></i></button>
+          <input id="rCount" name="count" type="number" min="2" max="200" required value="50" inputmode="numeric">
+          <button type="button" data-act="bump" data-for="rCount" data-step="10" aria-label="Ten more"><i data-lucide="plus"></i></button>
+        </div>
+      </div>
+      <button id="raceGo" class="btn btn-night w-full py-3"><i data-lucide="zap"></i>Start race</button>
+      <div id="raceOut" class="space-y-4"></div>
+    </form>
+  </div>
+</dialog>
+
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script>
@@ -326,6 +376,7 @@ const ICON = { blankets: 'bed-double', jackets: 'shirt' };
 const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const initial = n => (n.trim()[0] || '?').toUpperCase();
+const fmtC = c => c == null ? '–' : `${Math.round(c)}°C`;
 
 let S = null;                                  // latest server snapshot
 let role = store.get('br-role', 'volunteer');
@@ -333,6 +384,7 @@ let name = store.get('br-name', '');
 let pendingRender = false, busy = false, toastTimer;
 // Remembered between renders so only real changes animate.
 let seen = null, lastRunId, lastDone = null, wantTicket = false, lastPts = null;
+let raceRunning = false, lastRaceKey = null;
 const shown = {}, barW = {};
 const isNew = k => seen && !seen.has(k);
 const myRun = () => S.runs.find(r => r.volunteer === name.trim());
@@ -346,7 +398,16 @@ async function api(method, url, body) {
     return data;
   } catch { say('Cannot reach the server. Check your connection.', 'bad'); return null; }
 }
-async function load() { S = await (await fetch('/api/state')).json(); render(); }
+// Live updates can arrive in bursts (a race test sends one per claim), so overlapping loads merge into one.
+let loading = null, reloadAgain = false;
+function load() {
+  if (loading) { reloadAgain = true; return loading; }
+  loading = (async () => {
+    try { do { reloadAgain = false; S = await (await fetch('/api/state')).json(); render(); } while (reloadAgain); }
+    finally { loading = null; }
+  })();
+  return loading;
+}
 
 function say(text, kind = 'ok') {
   const t = $('#toast');
@@ -418,12 +479,54 @@ function need(s, t, editable) {
 function shelters(editable) {
   const rows = S.shelters.map(s => `
     <li class="srow">
-      <div class="flex items-center gap-2"><span class="font-semibold ${editable ? 'text-[1.0625rem]' : ''}">${esc(s.name)}</span>${s.urgent ? '<span class="tag tag-urgent">Urgent</span>' : ''}</div>
+      <div class="flex items-center gap-2"><span class="font-semibold ${editable ? 'text-[1.0625rem]' : ''}">${esc(s.name)}</span>${s.urgent ? '<span class="tag tag-urgent">Urgent</span>' : ''}${s.coldUrgent ? '<span class="tag tag-cold">Cold night</span>' : ''}</div>
       <div class="grid ${editable ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2'} gap-x-6 gap-y-3 mt-3">${need(s, 'blankets', editable)}${need(s, 'jackets', editable)}</div>
     </li>`).join('');
   const sub = editable ? 'Change a number and every volunteer on the road is told right away.' : 'What each one still needs.';
   return `<section class="panel"><div class="panel-head"><h2>Shelters</h2><p>${sub}</p></div>
     <ul>${rows || '<li class="empty">No shelters yet.</li>'}</ul></section>`;
+}
+
+// ---------- weather ----------
+function coldBanner() {
+  const w = S.weather;
+  if (!w || !w.cold) return '';
+  const short = S.shelters.filter(s => s.coldUrgent).map(s => {
+    const left = ['blankets', 'jackets'].map(t => [t, s.needs[t].qty - s.needs[t].onTheWay]).filter(([, n]) => n > 0);
+    return left.length ? `${esc(s.name)} still needs ${left.map(([t, n]) => `${n} ${t}`).join(' and ')}` : null;
+  }).filter(Boolean);
+  const detail = short.length
+    ? short.slice(0, 3).join('. ') + (short.length > 3 ? `. ${short.length - 3} more shelters are short too` : '') + '.'
+    : 'Everything the shelters asked for is already on the way.';
+  return `<section class="cold mb-6" role="status">
+    <span class="cold-ico"><i data-lucide="snowflake"></i></span>
+    <div><p class="font-semibold">Cold night in ${esc(w.place)}: ${fmtC(w.lowC)} expected${w.simulated ? ' (simulated for a demo)' : ''}.</p>
+    <p class="mt-0.5">${detail}</p></div></section>`;
+}
+
+function weatherPanel() {
+  const w = S.weather;
+  if (!w) return '';
+  const when = w.checkedAt ? new Date(w.checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+  const simTo = w.coldC - 5;
+  const status = w.lowC == null ? '' : w.cold ? '<span class="tag tag-cold">Cold night</span>' : '<span class="tag tag-calm">Not a cold night</span>';
+  const source = w.error || (when ? `Forecast from Open-Meteo, checked at ${when}.` : 'Waiting for the first forecast.');
+  return `<section class="panel">
+    <div class="panel-head"><h2>Weather in ${esc(w.place)}</h2><p>A low of ${fmtC(w.coldC)} or less flags every shelter that still needs something.</p></div>
+    <div class="px-5 pb-5">
+      <div class="flex items-center gap-3">
+        <span class="wx-ico ${w.cold ? 'is-cold' : ''}"><i data-lucide="${w.cold ? 'snowflake' : 'thermometer'}"></i></span>
+        <div class="flex-1"><div class="wide text-2xl font-semibold num">${fmtC(w.lowC)}</div>
+          <div class="text-sm text-mute">Low in the next 24 hours${w.simulated ? ' (simulated)' : ''}</div></div>
+        ${status}
+      </div>
+      <p class="text-sm text-mute mt-3">${esc(source)}${w.simulated && w.forecastLowC != null ? ` The real forecast is ${fmtC(w.forecastLowC)}.` : ''}</p>
+      <div class="flex flex-wrap gap-2 mt-3">
+        <button data-act="wx-check" class="btn btn-line btn-sm">Check now</button>
+        ${w.simulated ? '<button data-act="wx-sim" data-v="" class="btn btn-line btn-sm">Stop simulating</button>'
+          : `<button data-act="wx-sim" data-v="${simTo}" class="btn btn-line btn-sm">Simulate a ${fmtC(simTo)} night</button>`}
+      </div>
+    </div></section>`;
 }
 
 // ---------- volunteer ----------
@@ -510,7 +613,7 @@ function volunteerView() {
     return `<div class="grp"><h3 class="grp-h"><i data-lucide="map-pin"></i>${esc(p)}</h3><ul>${items.map(row).join('')}</ul></div>`;
   }).join('') || '<p class="empty">Nothing waiting right now. New donations show up here as soon as they are logged.</p>';
 
-  return `${flow()}
+  return `${coldBanner()}${flow()}
     <div class="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)] gap-6 lg:gap-8 mt-7 items-start">
       <div class="space-y-6">${top}
         <section class="panel"><div class="panel-head"><h2>Pickups waiting</h2><p>${hint}</p></div>${groups}</section>
@@ -535,20 +638,87 @@ function coordinatorView() {
 
   return `<div class="flex flex-col md:flex-row md:items-end gap-5">
       <div class="flex-1 min-w-0">${flow()}</div>
-      <div class="flex gap-2 shrink-0">
+      <div class="flex flex-wrap gap-2 shrink-0">
         <button data-act="open" data-dlg="dlgDonation" class="btn btn-gold"><i data-lucide="package-plus"></i>Log donation</button>
         <button data-act="open" data-dlg="dlgShelter" class="btn btn-line"><i data-lucide="house-plus"></i>Add shelter</button>
+        <button data-act="open" data-dlg="dlgRace" class="btn btn-line"><i data-lucide="zap"></i>Race test</button>
       </div>
     </div>
     <div class="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)] gap-6 lg:gap-8 mt-7 items-start">
       <div class="space-y-6">${shelters(true)}
         <section class="panel"><div class="panel-head"><h2>On the road</h2><p>Volunteers carrying a bundle right now.</p></div><ul>${runs}</ul></section>
       </div>
-      <div class="lg:sticky lg:top-6 space-y-3">
+      <div class="lg:sticky lg:top-6 space-y-6">
+        ${weatherPanel()}
         <section class="panel"><div class="panel-head"><h2>Activity</h2><p>Newest first.</p></div><ul class="feed">${feed}</ul></section>
         <button data-act="reset" class="text-sm text-mute underline underline-offset-2 hover:text-night px-1">Reset demo data</button>
       </div>
     </div>`;
+}
+
+// ---------- race test ----------
+function syncRace() {
+  if (raceRunning) return;
+  const avail = S.bundles.filter(b => b.status === 'AVAILABLE'), key = avail.map(b => b.id).join(',');
+  if (key === lastRaceKey) return;
+  lastRaceKey = key;
+  const sel = $('#rBundle'), keep = sel.value;
+  sel.innerHTML = avail.map(b => `<option value="${b.id}">${b.qty} ${LABEL[b.type]} at ${esc(b.point)} (bundle #${b.id})</option>`).join('')
+    || '<option value="">No bundle is waiting for pickup</option>';
+  if (avail.some(b => String(b.id) === keep)) sel.value = keep;
+  $('#raceGo').disabled = !avail.length;
+}
+
+// Fires every claim at once from this browser. The server's conditional UPDATE decides the winner.
+async function race(bundleId, n) {
+  if (raceRunning || !bundleId) return;
+  raceRunning = true;
+  $('#raceGo').disabled = true;
+  const out = $('#raceOut');
+  out.innerHTML = `
+    <div class="rdots" style="grid-template-columns:repeat(${n > 50 ? 20 : 10},minmax(0,1fr))" aria-hidden="true">${'<span class="rdot"></span>'.repeat(n)}</div>
+    <dl class="grid grid-cols-3 gap-2">
+      <div class="rstat"><dt>Got it</dt><dd id="rWon">0</dd></div>
+      <div class="rstat"><dt>Too late</dt><dd id="rLost">0</dd></div>
+      <div class="rstat"><dt>Waiting</dt><dd id="rWait">${n}</dd></div>
+    </dl>
+    <div id="rVerdict" aria-live="polite"></div>`;
+  const dots = out.querySelectorAll('.rdot');
+  let won = 0, lost = 0, other = 0, winner = null;
+  const order = [...Array(n).keys()];               // fire in a random order so the winner varies between runs
+  for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  const t0 = performance.now();
+  await Promise.all(order.map(async i => {
+    const volunteer = 'Racer ' + String(i + 1).padStart(2, '0');
+    let kind = 'err';
+    try {
+      const r = await fetch(`/api/bundles/${bundleId}/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ volunteer }) });
+      const body = await r.json().catch(() => ({}));
+      if (r.ok) { kind = 'won'; winner = { volunteer, runId: body.runId }; }
+      else if (body.code === 'ALREADY_CLAIMED') kind = 'lost';
+    } catch {}
+    if (kind === 'won') won++; else if (kind === 'lost') lost++; else other++;
+    dots[i].classList.add(kind);
+    $('#rWon').textContent = won; $('#rLost').textContent = lost; $('#rWait').textContent = n - won - lost - other;
+  }));
+  const ms = Math.round(performance.now() - t0);
+  const st = await (await fetch('/api/state')).json();
+  const holders = st.runs.filter(r => r.bundleId === bundleId).length;
+  const failed = other ? ` ${other} ${other === 1 ? 'request' : 'requests'} failed for another reason.` : '';
+  const box = (ok, icon, text) => `<div class="verdict ${ok ? 'ok' : 'bad'}"><i data-lucide="${icon}"></i><p>${text}</p></div>`;
+  const v = $('#rVerdict');
+  if (won === 1 && holders === 1) {
+    v.innerHTML = box(true, 'circle-check', `<b>No double claims.</b> ${esc(winner.volunteer)} got bundle #${bundleId}. ${lost} others were told "Too late". ${n} claims settled in ${ms} ms.${failed}`);
+    await fetch(`/api/runs/${winner.runId}/release`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ volunteer: winner.volunteer }) });
+    v.insertAdjacentHTML('beforeend', `<p class="text-sm text-mute mt-2">The test claim was returned, so bundle #${bundleId} is waiting for pickup again.</p>`);
+  } else if (won === 0) {
+    v.innerHTML = box(false, 'circle-alert', `Nobody got bundle #${bundleId}: it was already taken before the race started.${failed}`);
+  } else {
+    v.innerHTML = box(false, 'circle-alert', `<b>Double claim.</b> ${won} volunteers were told they got bundle #${bundleId}, and it has ${holders} active runs.${failed}`);
+  }
+  lucide.createIcons();
+  raceRunning = false; lastRaceKey = null;
+  await load();
 }
 
 // ---------- render ----------
@@ -597,6 +767,7 @@ function render() {
   chrome();
   $('#main').innerHTML = role === 'volunteer' ? volunteerView() : coordinatorView();
   syncSheets();
+  syncRace();
   lucide.createIcons();
   document.querySelectorAll('[data-count]').forEach(countUp);
   document.querySelectorAll('[data-bar]').forEach(growBar);
@@ -675,7 +846,9 @@ document.addEventListener('click', async e => {
   else if (act === 'release') { const r = await api('POST', `/runs/${id}/release`, v); if (r) say('Bundle returned. Someone else can pick it up.'); }
   else if (act === 'need') await api('PUT', `/shelters/${id}/needs`, { type: el.dataset.type, qty: +el.dataset.to });
   else if (act === 'reset' && confirm('Reset all demo data?')) { const r = await api('POST', '/reset'); if (r) say('Demo data reset.'); }
-  else if (act === 'open') $('#' + el.dataset.dlg).showModal();
+  else if (act === 'open') { if (el.dataset.dlg === 'dlgRace') { lastRaceKey = null; syncRace(); } $('#' + el.dataset.dlg).showModal(); }
+  else if (act === 'wx-check') { el.disabled = true; const r = await api('POST', '/weather/check'); if (r) say('Forecast updated.'); }
+  else if (act === 'wx-sim') { const v = el.dataset.v; await api('POST', '/weather/simulate', { lowC: v === '' ? null : +v }); }
   else if (act === 'close') el.closest('dialog').close();
   else if (act === 'chip') { $('#dPoint').value = el.dataset.v; $('#dQty').focus(); }
   else if (act === 'bump') {
@@ -699,6 +872,7 @@ document.addEventListener('submit', async e => {
     const r = await api('POST', '/bundles', d);
     if (r) { say(`Added ${d.qty} ${d.type} at ${d.point.trim()}.`); f.reset(); f.closest('dialog').close(); }
   }
+  if (f.id === 'raceForm') return race(+d.bundle, Math.min(200, Math.max(2, +d.count || 50)));
   if (f.id === 'shelterForm') {
     d.urgent = !!d.urgent;
     const r = await api('POST', '/shelters', d);
