@@ -129,6 +129,16 @@ tailwind.config = { theme: { extend: {
   .wx-ico.is-cold { background: #E2EDF6; color: #245B82; }
   .cold-ico svg, .wx-ico svg { width: 20px; height: 20px; }
 
+  /* How a run works: a three-step sequence */
+  .steps { display: grid; gap: 12px; }
+  @media (min-width: 640px) { .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .steps li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.35; }
+  .step-n { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; font-size: .8125rem; font-weight: 700; background: var(--gold); color: var(--night); }
+
+  /* Demo tools */
+  .demo-sec + .demo-sec { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--rule); }
+  .demo-sec h3 { font-weight: 600; font-size: 1.0625rem; }
+
   /* Race test */
   .rdots { display: grid; gap: 6px; }
   .rdot { aspect-ratio: 1; border-radius: 50%; background: #DDE2EA; transition: background-color .2s, transform .25s var(--ease); }
@@ -338,14 +348,18 @@ tailwind.config = { theme: { extend: {
   </div>
 </dialog>
 
-<dialog id="dlgRace" class="sheet" aria-labelledby="tRace">
+<dialog id="dlgDemo" class="sheet" aria-labelledby="tDemo">
   <div class="sheet-inner">
     <div class="sheet-head">
-      <div><h2 id="tRace" class="wide text-xl font-semibold">Race test</h2>
-        <p class="text-mute mt-1">Simulated volunteers all tap Claim on the same bundle at once. Exactly one should get it.</p></div>
+      <div><h2 id="tDemo" class="wide text-xl font-semibold">Demo tools</h2>
+        <p class="text-mute mt-1">For showing Blanket Run to other people. Volunteers and coordinators never need these.</p></div>
       <button type="button" data-act="close" class="iconbtn" aria-label="Close"><i data-lucide="x"></i></button>
     </div>
-    <form id="raceForm" class="sheet-body space-y-6">
+    <div class="sheet-body">
+    <section class="demo-sec">
+    <h3>Race test</h3>
+    <p class="text-mute text-[.9375rem] mt-0.5 mb-4">Simulated volunteers all tap Claim on the same bundle at once. Exactly one should get it.</p>
+    <form id="raceForm" class="space-y-5">
       <div>
         <label for="rBundle" class="flabel">Bundle</label>
         <select id="rBundle" name="bundle" class="field" required autofocus></select>
@@ -361,6 +375,17 @@ tailwind.config = { theme: { extend: {
       <button id="raceGo" class="btn btn-night w-full py-3"><i data-lucide="zap"></i>Start race</button>
       <div id="raceOut" class="space-y-4"></div>
     </form>
+    </section>
+    <section class="demo-sec">
+      <h3>Cold night</h3>
+      <div id="demoWeather"></div>
+    </section>
+    <section class="demo-sec">
+      <h3>Start over</h3>
+      <p class="text-mute text-[.9375rem] mt-0.5">Empties every table and loads the demo shelters and bundles again.</p>
+      <button type="button" data-act="reset" class="btn btn-line btn-sm mt-3"><i data-lucide="rotate-ccw"></i>Reset demo data</button>
+    </section>
+    </div>
   </div>
 </dialog>
 
@@ -508,7 +533,6 @@ function weatherPanel() {
   const w = S.weather;
   if (!w) return '';
   const when = w.checkedAt ? new Date(w.checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
-  const simTo = w.coldC - 5;
   const status = w.lowC == null ? '' : w.cold ? '<span class="tag tag-cold">Cold night</span>' : '<span class="tag tag-calm">Not a cold night</span>';
   const source = w.error || (when ? `Forecast from Open-Meteo, checked at ${when}.` : 'Waiting for the first forecast.');
   return `<section class="panel">
@@ -523,8 +547,7 @@ function weatherPanel() {
       <p class="text-sm text-mute mt-3">${esc(source)}${w.simulated && w.forecastLowC != null ? ` The real forecast is ${fmtC(w.forecastLowC)}.` : ''}</p>
       <div class="flex flex-wrap gap-2 mt-3">
         <button data-act="wx-check" class="btn btn-line btn-sm">Check now</button>
-        ${w.simulated ? '<button data-act="wx-sim" data-v="" class="btn btn-line btn-sm">Stop simulating</button>'
-          : `<button data-act="wx-sim" data-v="${simTo}" class="btn btn-line btn-sm">Simulate a ${fmtC(simTo)} night</button>`}
+        ${w.simulated ? '<button data-act="wx-sim" data-v="" class="btn btn-line btn-sm">Stop simulating</button>' : ''}
       </div>
     </div></section>`;
 }
@@ -534,8 +557,14 @@ function onboarding() {
   return `<section class="ticket" aria-labelledby="obTitle">
     <form id="nameForm" class="px-6 py-7 sm:px-8 sm:py-8">
       <h2 id="obTitle" class="wide text-[1.75rem] leading-tight font-semibold">Ready for a run?</h2>
-      <p class="mt-2 text-white/70 max-w-md">Pick up donated blankets and jackets nearby and take them to a shelter that needs them. Start with your name.</p>
-      <div class="mt-5 flex gap-2 max-w-md">
+      <p class="mt-2 text-white/70 max-w-lg">Blanket Run matches donated blankets and jackets with the night shelters that asked for them. A run takes three steps:</p>
+      <ol class="steps mt-5 text-white/85">
+        <li><span class="step-n">1</span><span><b class="text-white">Claim</b> a bundle waiting at a collection point.</span></li>
+        <li><span class="step-n">2</span><span><b class="text-white">Pick it up.</b> The app picks the shelter that needs it most.</span></li>
+        <li><span class="step-n">3</span><span><b class="text-white">Deliver it</b> and slide to mark it done.</span></li>
+      </ol>
+      <p class="mt-6 text-white/70">Start with your name.</p>
+      <div class="mt-2 flex gap-2 max-w-md">
         <label for="nameStart" class="sr-only">Your name</label>
         <input id="nameStart" name="n" required maxlength="24" autocomplete="given-name" placeholder="Your name" class="tin">
         <button class="btn btn-gold">Start</button>
@@ -636,12 +665,13 @@ function coordinatorView() {
     return `<li class="act ${isNew('a' + a.id) ? 'is-new' : ''}"><span class="adot adot-${esc(a.kind)}"></span><span class="flex-1">${esc(a.msg)}</span><time class="text-mute num text-sm pt-0.5">${t}</time></li>`;
   }).join('') || '<li class="empty">Nothing yet.</li>';
 
-  return `<div class="flex flex-col md:flex-row md:items-end gap-5">
+  return `<p class="text-mute max-w-2xl mb-5">Log donations as they arrive and keep each shelter's needs up to date. Every volunteer's screen updates at once, and anyone on the road is told if their shelter no longer needs what they're carrying.</p>
+    <div class="flex flex-col md:flex-row md:items-end gap-5">
       <div class="flex-1 min-w-0">${flow()}</div>
       <div class="flex flex-wrap gap-2 shrink-0">
         <button data-act="open" data-dlg="dlgDonation" class="btn btn-gold"><i data-lucide="package-plus"></i>Log donation</button>
         <button data-act="open" data-dlg="dlgShelter" class="btn btn-line"><i data-lucide="house-plus"></i>Add shelter</button>
-        <button data-act="open" data-dlg="dlgRace" class="btn btn-line"><i data-lucide="zap"></i>Race test</button>
+        <button data-act="open" data-dlg="dlgDemo" class="btn btn-line"><i data-lucide="presentation"></i>Demo tools</button>
       </div>
     </div>
     <div class="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)] gap-6 lg:gap-8 mt-7 items-start">
@@ -651,9 +681,23 @@ function coordinatorView() {
       <div class="lg:sticky lg:top-6 space-y-6">
         ${weatherPanel()}
         <section class="panel"><div class="panel-head"><h2>Activity</h2><p>Newest first.</p></div><ul class="feed">${feed}</ul></section>
-        <button data-act="reset" class="text-sm text-mute underline underline-offset-2 hover:text-night px-1">Reset demo data</button>
       </div>
     </div>`;
+}
+
+// ---------- demo tools ----------
+let lastDemoKey = null;
+function syncDemo() {
+  const w = S.weather, box = $('#demoWeather');
+  const simTo = w ? w.coldC - 5 : null, key = w ? `${w.simulated}|${w.lowC}|${simTo}` : 'none';
+  if (key === lastDemoKey) return;
+  lastDemoKey = key;
+  box.innerHTML = !w ? '<p class="text-mute text-[.9375rem] mt-0.5">The weather check is not running.</p>'
+    : w.simulated
+      ? `<p class="text-mute text-[.9375rem] mt-0.5">Simulating a ${fmtC(w.lowC)} night. Shelters still short are tagged "Cold night", and the volunteer banner says it is simulated.</p>
+         <button type="button" data-act="wx-sim" data-v="" class="btn btn-line btn-sm mt-3">Stop simulating</button>`
+      : `<p class="text-mute text-[.9375rem] mt-0.5">Pretend tonight drops to ${fmtC(simTo)} to show the cold-night tags and the volunteer banner. Both say it is simulated.</p>
+         <button type="button" data-act="wx-sim" data-v="${simTo}" class="btn btn-line btn-sm mt-3"><i data-lucide="snowflake"></i>Simulate a ${fmtC(simTo)} night</button>`;
 }
 
 // ---------- race test ----------
@@ -768,6 +812,7 @@ function render() {
   $('#main').innerHTML = role === 'volunteer' ? volunteerView() : coordinatorView();
   syncSheets();
   syncRace();
+  syncDemo();
   lucide.createIcons();
   document.querySelectorAll('[data-count]').forEach(countUp);
   document.querySelectorAll('[data-bar]').forEach(growBar);
@@ -846,7 +891,7 @@ document.addEventListener('click', async e => {
   else if (act === 'release') { const r = await api('POST', `/runs/${id}/release`, v); if (r) say('Bundle returned. Someone else can pick it up.'); }
   else if (act === 'need') await api('PUT', `/shelters/${id}/needs`, { type: el.dataset.type, qty: +el.dataset.to });
   else if (act === 'reset' && confirm('Reset all demo data?')) { const r = await api('POST', '/reset'); if (r) say('Demo data reset.'); }
-  else if (act === 'open') { if (el.dataset.dlg === 'dlgRace') { lastRaceKey = null; syncRace(); } $('#' + el.dataset.dlg).showModal(); }
+  else if (act === 'open') { if (el.dataset.dlg === 'dlgDemo') { lastRaceKey = null; syncRace(); } $('#' + el.dataset.dlg).showModal(); }
   else if (act === 'wx-check') { el.disabled = true; const r = await api('POST', '/weather/check'); if (r) say('Forecast updated.'); }
   else if (act === 'wx-sim') { const v = el.dataset.v; await api('POST', '/weather/simulate', { lowC: v === '' ? null : +v }); }
   else if (act === 'close') el.closest('dialog').close();

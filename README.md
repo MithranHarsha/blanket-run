@@ -23,8 +23,10 @@ Open the app in two browser windows, enter a different name in each (Volunteer t
 1. Both press **Claim** on the same bundle: one wins, the other gets "Too late".
 2. In a third window, open **Coordinator** and set a shelter's need to 0 while a volunteer is on the road. The volunteer gets an alert and a one-tap re-route.
 3. Log a new donation and watch it appear on every volunteer screen.
-4. In **Coordinator**, open **Race test**: 50 simulated volunteers claim the same bundle at once. Exactly one gets it, and the test claim is returned afterwards.
-5. In the **Weather** panel, press **Simulate a 3°C night**. Shelters that still need something get a "Cold night" tag and volunteers see a cold-night banner.
+4. In **Coordinator**, open **Demo tools** → **Race test**: 50 simulated volunteers claim the same bundle at once. Exactly one gets it, and the test claim is returned afterwards.
+5. In **Demo tools**, press **Simulate a 3°C night**. Shelters that still need something get a "Cold night" tag and volunteers see a cold-night banner.
+
+The 3-minute demo video script, with a shot list and a setup checklist, is in [docs/demo-video.md](docs/demo-video.md).
 
 ## How it works
 
