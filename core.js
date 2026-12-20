@@ -5,6 +5,7 @@
 // the data, the weather reading and the change counter all live in DynamoDB, so any number of Lambdas
 // can answer side by side.
 const store = require('./store');
+const people = require('./people');
 
 // ---------- weather: on a cold night, shelters that still need things are flagged ----------
 // Routing is not changed: suggest() ranks by remaining need, and every shelter it could pick
@@ -107,6 +108,38 @@ async function race(bundleId, { count, names } = {}) {
   return { ms, holders, released: winners.length > 0, results: results.map(({ who, runId, ...r }) => r) };
 }
 
+// ---------- volunteers, for coordinators ----------
+// Everyone who has claimed or delivered tonight, from the history, joined with their account when the user pool
+// is available: claims, deliveries, returns, expired claims and when they were last active.
+async function volunteers() {
+  const rows = new Map(), key = a => a.actorId || 'name:' + a.actor;
+  let before, pages = 0;
+  do {
+    const page = await store.audit({ before, limit: 500 });
+    for (const a of page.items) {
+      if (!a.actor || !['claim', 'deliver', 'deliver-confirmed', 'release', 'expire'].includes(a.action)) continue;
+      if (String(a.actorId || '').startsWith('demo:')) continue;
+      const k = key(a);
+      const r = rows.get(k) || { id: a.actorId, name: a.actor, email: '', claims: 0, deliveries: 0, returns: 0, expired: 0, lastActive: a.ts };
+      if (a.action === 'claim') r.claims++;
+      else if (a.action === 'release') r.returns++;
+      else if (a.action === 'expire') r.expired++;
+      else r.deliveries++;
+      if (a.ts > r.lastActive) r.lastActive = a.ts;
+      rows.set(k, r);
+    }
+    before = page.more ? page.items[page.items.length - 1].id : null;
+  } while (before && ++pages < 10);
+  let accounts = [];
+  try { accounts = (await people.people()).people; } catch { /* no user pool here: history only */ }
+  for (const p of accounts) {
+    const r = rows.get(p.sub);
+    if (r) Object.assign(r, { email: p.email, role: p.role, name: p.name || r.name, since: p.since });
+    else if (p.role === 'volunteer') rows.set(p.sub, { id: p.sub, name: p.name || p.email, email: p.email, role: p.role, since: p.since, claims: 0, deliveries: 0, returns: 0, expired: 0, lastActive: null });
+  }
+  return { volunteers: [...rows.values()].sort((a, b) => (b.lastActive || '').localeCompare(a.lastActive || '') || a.name.localeCompare(b.name)) };
+}
+
 // ---------- every few minutes (EventBridge on AWS, a timer locally) ----------
 // Release claims that ran out of time, and read the forecast when the last reading is 30 minutes old.
 async function tick() {
@@ -118,7 +151,8 @@ async function tick() {
 }
 
 // ---------- routes ----------
-// Who may call a route: 'any' (reading), 'volunteer' (signed in) or 'coordinator' (in the coordinators group).
+// Who may call a route: 'any' (reading), 'volunteer' (signed in), 'coordinator' (in the coordinators group)
+// or 'admin' (in the admins group).
 // Each change: do it, re-check active runs (an alert when a shelter no longer needs what is on the way,
 // claims that ran out of time), answer. The change counter moves with every activity note, which tells every
 // screen to reload.
@@ -145,6 +179,12 @@ const ROUTES = [
   // Coordinator, demo: many (or two named) volunteers claim one bundle at once
   ['POST', '/demo/race', 'coordinator', change((_, b) => race(b.bundleId, b))],
   ['POST', '/reset', 'coordinator', (_, b, u) => store.reset(u)],
+  // Coordinator: each volunteer with their claims and deliveries
+  ['GET', '/volunteers', 'coordinator', () => volunteers()],
+  // Admin: everyone with an account and their role; make someone a coordinator or take it away
+  ['GET', '/admin/people', 'admin', () => people.people()],
+  ['POST', '/admin/coordinator', 'admin', (_, b, u) => people.setCoordinator({ username: String(b.username || ''), on: b.on === true }, u,
+    (msg, label) => store.note('info', msg, { action: 'set-role', actor: u.name, actorId: u.id || undefined, to: b.on === true ? 'coordinator' : 'volunteer', target: label }))],
 ].map(([method, pattern, who, fn]) => {
   const names = [];
   const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, n) => { names.push(n); return '([^/]+)'; }) + '/?$');
@@ -157,8 +197,11 @@ async function dispatch(method, path, body = {}, user = null, query = {}) {
   const route = ROUTES.find(r => r.method === method && r.re.test(path));
   if (!route) return { status: 404, body: { code: 'NOT_FOUND', error: 'No such endpoint.' } };
   if (route.who !== 'any' && !(user && user.name)) return { status: 401, body: { code: 'SIGN_IN', error: 'Sign in first.' } };
-  if (route.who === 'coordinator' && !user.coordinator)
+  // Admins can do everything coordinators can.
+  if (route.who === 'coordinator' && !user.coordinator && !user.admin)
     return { status: 403, body: { code: 'COORDINATORS_ONLY', error: 'Only coordinators can do this.' } };
+  if (route.who === 'admin' && !user.admin)
+    return { status: 403, body: { code: 'ADMINS_ONLY', error: 'Only admins can do this.' } };
   const m = path.match(route.re), params = Object.fromEntries(route.names.map((n, i) => [n, decodeURIComponent(m[i + 1])]));
   try {
     const out = await route.fn(params, body && typeof body === 'object' ? body : {}, user, query || {});
