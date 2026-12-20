@@ -10,6 +10,44 @@
 <link href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,300..800&family=Anek+Devanagari:wdth,wght@75..125,400..700&display=swap" rel="stylesheet">
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="config.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<style>
+  /* Map, sign-in, history and the conflict demo */
+  .mapbox { height: 320px; border-top: 1px solid var(--rule); border-radius: 0 0 16px 16px; overflow: hidden; z-index: 0; }
+  .maplegend { display: flex; flex-wrap: wrap; gap: 14px; padding: 0 20px 12px; font-size: .875rem; color: var(--mute); }
+  .maplegend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  .leaflet-popup-content { font-family: inherit; font-size: .9375rem; }
+  .authcard { display: grid; gap: 10px; max-width: 26rem; }
+  .authtabs { display: inline-flex; gap: 4px; padding: 3px; background: rgba(255,255,255,.08); border-radius: 999px; margin-bottom: 4px; }
+  .authtabs button { padding: 5px 14px; border-radius: 999px; font-weight: 600; font-size: .9375rem; color: rgba(255,255,255,.7); }
+  .authtabs button[aria-pressed="true"] { background: var(--gold); color: var(--night); }
+  .autherr { color: #FFB4A6; font-size: .9375rem; min-height: 1.25em; }
+  .acct { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 4px; background: #fff; border: 1px solid var(--line); border-radius: 999px; font-weight: 600; }
+  .acct button { font-weight: 500; font-size: .875rem; color: var(--mute); padding: 2px 8px; border-radius: 999px; }
+  .acct button:hover { background: var(--fog); color: var(--night); }
+  .rolechip { font-size: .75rem; font-weight: 600; color: var(--gold-deep); background: var(--gold-soft); padding: 1px 8px; border-radius: 999px; }
+  .deadline { display: inline-flex; align-items: center; gap: 6px; font-size: .875rem; color: rgba(255,255,255,.75); }
+  .deadline svg { width: 15px; height: 15px; }
+  .deadline.soon { color: #FFC266; }
+  .audit { width: 100%; border-collapse: collapse; font-size: .9375rem; }
+  .audit th { text-align: left; font-weight: 600; color: var(--mute); font-size: .8125rem; padding: 8px 10px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: #fff; }
+  .audit td { padding: 8px 10px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  .audit .act-tag { font-size: .75rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--fog); white-space: nowrap; }
+  .duel { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .duel-card { border: 1px solid var(--line); border-radius: 14px; padding: 14px; background: #fff; transition: border-color .3s, background .3s; }
+  .duel-card.won { border-color: var(--moss); background: #E3F2EA; }
+  .duel-card.lost { border-color: var(--brick); background: #FBE6E1; }
+  .duel-card b { display: block; font-size: 1.0625rem; }
+  .duel-card span { font-size: .9375rem; color: var(--mute); }
+  .locrow { display: flex; align-items: center; gap: 10px; font-size: .9375rem; color: var(--mute); }
+  .pickmap { height: 200px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; z-index: 0; }
+  .pickmap .leaflet-container { cursor: crosshair; }
+  .placeless { padding: 0 20px 14px; font-size: .9375rem; color: var(--mute); }
+  .placeless button { font-weight: 600; color: var(--night); text-decoration: underline; text-underline-offset: 3px; margin-right: 10px; }
+  .placeless button[aria-pressed="true"] { color: var(--gold-deep); }
+</style>
 <script>
 tailwind.config = { theme: { extend: {
   fontFamily: { sans: ['"Anek Latin"', '"Anek Devanagari"', 'system-ui', 'sans-serif'] },
@@ -251,140 +289,585 @@ tailwind.config = { theme: { extend: {
   .spark i { position: absolute; left: -1.5px; top: 0; width: 3px; height: 9px; border-radius: 3px; background: var(--gold); transform-origin: 50% 0; animation: spark .55s var(--ease) forwards; }
   @keyframes spark { from { transform: rotate(var(--a)) translateY(-8px); opacity: 1; } to { transform: rotate(var(--a)) translateY(-26px) scaleY(.3); opacity: 0; } }
 
+  /* ---- Header, bands and toasts (Stitch design, 2026-12) ---- */
+  .appbar { position: sticky; top: 0; z-index: 40; background: rgba(236,239,244,.94); backdrop-filter: saturate(1.4) blur(8px); border-bottom: 1px solid var(--line); }
+  .appbar-in { max-width: 1200px; margin: 0 auto; padding: 8px 24px; min-height: 68px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; }
+  .brand-mark { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--night); }
+  .brand-text { display: flex; flex-direction: column; gap: 2px; }
+  .brand-name { font-weight: 600; font-size: 18px; line-height: 22px; }
+  .live { font-size: 12px; font-weight: 600; line-height: 16px; gap: 5px; }
+  .appbar-right { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+  .seg { min-height: 44px; padding: 4px; }
+  .seg-thumb { top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); }
+  .role { padding: 6px 18px; font-weight: 600; font-size: 14px; color: var(--night); }
+  .acct { background: none; border: 0; padding: 0; }
+  .acct-wide { display: flex; align-items: center; gap: 8px; padding-left: 16px; border-left: 1px solid var(--line); font-weight: 600; font-size: 14px; }
+  .acct-out { min-height: 44px; padding: 0 8px; border-radius: 12px; font-weight: 600; font-size: 14px; color: var(--mute); }
+  .acct-out:hover { color: var(--night); background: rgba(23,33,58,.05); }
+  .rolechip { font-size: 12px; line-height: 16px; padding: 4px 8px; }
+  .acct-narrow { display: none; position: relative; }
+  .acct-btn { min-width: 44px; min-height: 44px; display: grid; place-items: center; border-radius: 999px; }
+  .acct-menu { position: absolute; right: 0; top: calc(100% + 4px); width: 200px; padding: 4px; background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 16px 32px -16px rgba(23,33,58,.35); z-index: 50; }
+  .acct-menu-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); font-weight: 600; font-size: 14px; }
+  .acct-menu-item { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 12px; font-weight: 600; font-size: 14px; text-align: left; }
+  .acct-menu-item:hover { background: var(--fog); }
+  .acct-menu-item svg { width: 18px; height: 18px; color: var(--mute); }
+  @media (max-width: 640px) {
+    .appbar-in { padding: 8px 16px; min-height: 0; }
+    .brand-mark { width: 36px; height: 36px; }
+    .brand-name { font-size: 16px; }
+    .appbar-right { display: contents; }
+    #roles { order: 3; width: 100%; }
+    .acct-wide { display: none; }
+    .acct-narrow { display: block; }
+  }
+  .band { width: 100%; border-bottom: 1px solid var(--line); }
+  .band-in { max-width: 1200px; margin: 0 auto; padding: 16px 24px; }
+  @media (max-width: 640px) { .band-in { padding: 16px; } }
+  .band-flow { background: #fff; }
+  .flowbar { background: var(--line); }
+  .seg-road, .m-way { background: repeating-linear-gradient(135deg, var(--gold) 0 8px, var(--moss) 8px 16px); }
+  .seg-wait { background: var(--line); }
+  .fkeys { display: flex; flex-wrap: wrap; gap: 8px 32px; margin-top: 10px; }
+  .fkey { display: inline-flex; align-items: baseline; gap: 8px; }
+  .fkey .key { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; align-self: center; }
+  .fkey .key.seg-wait { border: 1px solid var(--mute); }
+  .fnum { font-weight: 600; font-size: 24px; line-height: 28px; }
+  .flabel2 { font-size: 14px; color: var(--mute); }
+  @media (max-width: 640px) {
+    .fkeys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .fkey { flex-direction: column; align-items: flex-start; gap: 0; }
+    .fkey .key { display: none; }
+    .flabel2 { font-size: 12px; font-weight: 600; }
+  }
+  .band-cold { background: var(--brick-soft, #FBE6E1); color: #8D1603; }
+  .cold-in { display: flex; align-items: flex-start; gap: 8px; padding-top: 10px; padding-bottom: 10px; font-size: 14px; line-height: 21px; }
+  .cold-i { width: 18px; height: 18px; flex: none; color: var(--brick); margin-top: 2px; }
+  .cold-more { opacity: .85; }
+  .toast { bottom: calc(24px + env(safe-area-inset-bottom)); max-width: min(420px, calc(100vw - 32px)); min-height: 44px; padding: 8px 16px; gap: 8px; font-size: 14px; font-weight: 600; background: var(--night); }
+  .toast svg { width: 18px; height: 18px; flex: none; }
+  .toast[data-kind="ok"] { background: var(--moss); }
+  .toast[data-kind="bad"] { background: var(--brick); }
+  .toast[data-kind="info"] { background: var(--night); }
+
+  /* ---- Sign in and create account (Stitch design, 2026-12) ---- */
+  .welcome { border-radius: 24px; border: 1px solid #22304F; background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.03) 0 1px, transparent 1px 14px), repeating-linear-gradient(-45deg, rgba(255,255,255,.03) 0 1px, transparent 1px 14px); }
+  .welcome .steps { gap: 16px; }
+  .welcome .steps li { gap: 8px; padding: 16px; border-radius: 16px; background: rgba(34,48,79,.6); border: 1px solid rgba(255,255,255,.1); font-size: 14px; line-height: 21px; }
+  .welcome .step-n { width: 28px; height: 28px; font-size: 14px; font-weight: 600; }
+  .authcard { gap: 16px; max-width: 26rem; }
+  .authtabs { align-self: flex-start; justify-self: start; padding: 4px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.22); margin-bottom: 0; }
+  .authtabs button { min-height: 36px; padding: 4px 16px; font-size: 14px; color: rgba(255,255,255,.85); transition: background-color .2s, color .2s; }
+  .authtabs button:hover { color: #fff; }
+  .authtabs button[aria-pressed="true"] { color: var(--night); }
+  .afield { display: flex; flex-direction: column; gap: 4px; }
+  .afield > span:first-child { font-size: 14px; font-weight: 600; line-height: 18px; color: #fff; }
+  .welcome .tin { width: 100%; min-height: 44px; padding: 8px 16px; font-size: 14px; }
+  .welcome .tin::placeholder { color: rgba(255,255,255,.56); }
+  .welcome .tin:focus { outline: 2px solid var(--gold); outline-offset: 0; border-color: var(--gold); }
+  .welcome .tin[aria-invalid="true"] { border-color: #FBE6E1; }
+  .apass { position: relative; display: flex; align-items: center; }
+  .apass .tin { padding-right: 48px; }
+  .apeek { position: absolute; right: 4px; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 12px; color: rgba(255,255,255,.8); }
+  .apeek:hover { color: #fff; }
+  .apeek svg { width: 18px; height: 18px; }
+  .autherr { display: flex; align-items: center; gap: 4px; color: #FBE6E1; font-size: 14px; min-height: 0; }
+  .autherr:empty { display: none; }
+  .autherr svg { width: 18px; height: 18px; flex: none; }
+  .welcome .btn-gold { min-height: 44px; font-size: 16px; }
+
+  /* ---- Volunteer home and run ticket (Stitch design, 2026-12) ---- */
+  .panel { border-radius: 16px; }
+  .panel-head { padding: 24px 24px 14px; }
+  .panel-head h2 { font-size: 20px; line-height: 26px; }
+  .panel-head p { font-size: 14px; line-height: 21px; margin-top: 4px; }
+  .idle { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; gap: 16px; }
+  .idle-ico { width: 44px; height: 44px; border-radius: 50%; background: var(--fog); border: 0; }
+  .idle p:first-child { font-stretch: 116%; font-size: 20px; line-height: 26px; }
+  .idle .text-mute { font-size: 16px; line-height: 24px; }
+  .grp { margin: 0 24px; border-top: 1px solid var(--line); padding: 14px 0 6px; }
+  .grp-h { padding: 0 0 4px; font-stretch: 116%; font-size: 18px; line-height: 24px; gap: 8px; }
+  .grp-h svg { width: 20px; height: 20px; color: var(--night); }
+  .grp ul > li + li { border-top: 1px solid var(--line); }
+  .prow { padding: 8px 0; gap: 16px; font-size: 16px; }
+  .picon { width: 40px; height: 40px; border-radius: 12px; }
+  .picon svg { width: 20px; height: 20px; }
+  .pnum { font-stretch: 116%; font-weight: 600; font-size: 24px; line-height: 28px; font-variant-numeric: tabular-nums; }
+  .prow .btn-sm { min-height: 44px; padding: 8px 24px; font-size: 16px; }
+  .withchip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 16px; border-radius: 999px; background: #E3F2EA; color: var(--night); font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .withchip i { width: 8px; height: 8px; border-radius: 50%; background: var(--moss); }
+  .panel > .empty { margin: 0 24px; padding: 16px 0 22px; border-top: 1px solid var(--line); }
+  .srow { margin: 0 24px; padding: 16px 0; border-top: 1px solid var(--line); }
+  .srow > div:first-child .font-semibold { font-stretch: 116%; font-size: 16px; }
+  .meter { height: 8px; background: var(--fog); }
+  .nstatus { font-size: 14px; }
+  .tag-cold { color: var(--night); background: #E4E8F1; }
+  .ticket { border-radius: 24px; box-shadow: 0 26px 50px -30px rgba(23,33,58,.75); background-image: repeating-linear-gradient(-45deg, rgba(255,255,255,.03) 0 1px, transparent 1px 10px); }
+  .tk-head { padding: 28px 32px 8px; }
+  .tk-title { font-size: 14px; font-weight: 600; color: rgba(255,255,255,.8); }
+  .tk-no { font-size: 12px; font-weight: 600; color: #fff; border-color: rgba(255,255,255,.35); padding: 4px 16px; font-variant-numeric: tabular-nums; }
+  .route { padding: 12px 32px 16px; }
+  .stop { gap: 20px; padding: 10px 0 14px; }
+  .stop:first-child::after { left: 9px; top: 38px; bottom: -18px; border-left-color: rgba(255,255,255,.3); }
+  .pin { width: 20px; height: 20px; margin-top: 8px; }
+  .pin-a { border: 2px solid #fff; background: var(--night); }
+  .pin-b { box-shadow: 0 0 0 5px rgba(244,165,28,.25); }
+  .pin-off { border: 2px solid var(--gold); background: var(--night); box-shadow: none; }
+  .stop-main { font-stretch: 116%; font-size: 24px; line-height: 30px; letter-spacing: -0.15px; }
+  .stop-main.stop-first { font-size: 32px; line-height: 38px; letter-spacing: -0.25px; }
+  .stop-sub { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 16px; line-height: 24px; color: rgba(255,255,255,.85); }
+  .stop-sub svg { width: 18px; height: 18px; flex: none; color: var(--gold); }
+  .stop-sub b { color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stop-warn { color: var(--gold); font-weight: 600; }
+  .tk-meta { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0 32px; padding: 16px 0 24px; border-top: 1px solid rgba(255,255,255,.15); }
+  .tk-meta .deadline { gap: 8px; font-size: 14px; color: rgba(255,255,255,.85); }
+  .tk-meta .deadline svg { width: 18px; height: 18px; color: var(--gold); }
+  .tk-meta .deadline:first-child:not([data-deadline]) svg { color: rgba(255,255,255,.7); }
+  .tk-meta .deadline b { color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tk-meta .deadline.soon, .tk-meta .deadline.soon b { color: #FFC266; }
+  .perf { margin: 0 12px; border-top-color: rgba(255,255,255,.25); }
+  .perf::before, .perf::after { top: -13px; width: 24px; height: 24px; }
+  .perf::before { left: -24px; } .perf::after { right: -24px; }
+  .tk-foot { padding: 24px 32px 28px; }
+  .slider { height: 64px; background: rgba(255,255,255,.15); border-color: rgba(255,255,255,.25); }
+  .slider-fill { width: 64px; background: rgba(244,165,28,.25); }
+  .slider-text { padding-left: 48px; font-size: 16px; font-weight: 600; color: #fff; }
+  .slider-knob { width: 56px; height: 56px; }
+  .tk-link { min-height: 44px; margin-top: 12px; color: rgba(255,255,255,.8); }
+  .tk-alert { gap: 8px; padding: 16px; border-radius: 12px; background: var(--gold-soft); border-color: rgba(244,165,28,.4); color: var(--gold-deep); font-size: 14px; line-height: 21px; }
+  .tk-alert svg { color: var(--gold-deep); }
+  .tk-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+  .tk-actions .btn { width: 100%; min-height: 44px; font-size: 16px; }
+  .tk-actions .btn-dark-line { border-color: rgba(255,255,255,.35); }
+  .tk-actions:first-child { margin-top: 0; }
+  @media (max-width: 640px) {
+    .tk-head { padding: 24px 24px 8px; } .route { padding: 8px 24px 12px; } .tk-meta { margin: 0 24px; flex-direction: column; }
+    .tk-foot { padding: 16px 24px 24px; } .stop-main.stop-first { font-size: 26px; line-height: 32px; }
+    .grp, .srow, .panel > .empty { margin: 0 16px; } .panel-head { padding: 20px 16px 12px; }
+  }
+  .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 16px; }
+  .sec-head h2 { font-stretch: 116%; font-weight: 600; font-size: 20px; line-height: 26px; }
+  .sec-head span { font-size: 12px; font-weight: 600; color: var(--mute); white-space: nowrap; }
+  .ocards { display: grid; gap: 16px; }
+  @media (min-width: 768px) { .ocards { grid-template-columns: 1fr 1fr; } }
+  .ocard { display: flex; flex-direction: column; gap: 8px; padding: 24px; background: #fff; border: 1px solid var(--line); border-radius: 16px; }
+  .ocard header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ocard h3 { font-stretch: 116%; font-weight: 600; font-size: 16px; }
+  .ocard header span { font-size: 12px; font-weight: 600; color: var(--mute); font-variant-numeric: tabular-nums; }
+  .ocard p { display: flex; align-items: center; gap: 4px; font-size: 14px; color: var(--mute); }
+  .ocard p svg { width: 18px; height: 18px; color: var(--night); }
+  .ocard b { color: var(--night); font-variant-numeric: tabular-nums; }
+
+  /* ---- Coordinator dashboard and map panel (Stitch design, 2026-12) ---- */
+  .dash-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+  .dash-h1 { font-stretch: 116%; font-weight: 600; font-size: 24px; line-height: 30px; letter-spacing: -0.15px; }
+  .dash-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .dash-actions .btn { min-height: 44px; font-size: 16px; }
+  .ph-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .ph-row h2 { display: inline-flex; align-items: center; gap: 8px; }
+  .ph-ico { width: 18px; height: 18px; }
+  .ph-count { font-size: 14px; font-weight: 600; color: var(--mute); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .road-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--moss); }
+  .scards { display: flex; flex-direction: column; gap: 16px; padding: 4px 24px 24px; }
+  .scard { padding: 16px; border: 1px solid var(--line); border-radius: 16px; }
+  .scard-h { font-stretch: 116%; font-weight: 600; font-size: 16px; line-height: 22px; margin-right: 4px; }
+  .tag { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; }
+  .tag svg { width: 14px; height: 14px; }
+  .ntile { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 12px; background: rgba(236,239,244,.6); border: 1px solid var(--line); }
+  .ntype-h { color: var(--night); font-weight: 600; font-stretch: 116%; font-size: 16px; }
+  .ntype-h svg { width: 16px; height: 16px; }
+  .ntile .meter { margin-top: 0; background: var(--line); }
+  .ntile-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .ntile .nstatus { margin: 0; min-height: 0; font-variant-numeric: tabular-nums; }
+  .stepper-split { gap: 4px; background: none; border: 0; overflow: visible; }
+  .stepper-split button { width: 44px; height: 44px; border-radius: 12px; background: #fff; border: 1px solid var(--line); color: var(--night); }
+  .stepper-split button:disabled { opacity: .4; cursor: not-allowed; }
+  .stepper-split input { width: 56px; height: 44px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-size: 16px; }
+  .stepper-split input:focus { outline: 2px solid var(--night); outline-offset: 0; }
+  .stepper-split input::-webkit-inner-spin-button, .stepper-split input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .stepper-split input { -moz-appearance: textfield; }
+  .rlist { margin: 0 24px 8px; }
+  .rrow { padding: 16px 0; gap: 16px; border-top: 1px solid var(--line); align-items: flex-start; }
+  .ravatar { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--fog); border: 1px solid var(--line); font-weight: 600; font-size: 14px; }
+  .rname { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; font-stretch: 116%; font-size: 16px; }
+  .rline { font-size: 14px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .rends { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--mute); font-variant-numeric: tabular-nums; }
+  .rends svg { width: 14px; height: 14px; }
+  .rlist > .empty { margin: 0; padding: 20px 0; text-align: center; }
+  .feed { margin: 0 24px 12px; max-height: 440px; }
+  .act { padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .adot { width: 10px; height: 10px; margin-top: 6px; }
+  .feed > .empty { margin: 0; }
+  @media (max-width: 640px) { .scards { padding: 4px 16px 16px; } .rlist, .feed { margin-left: 16px; margin-right: 16px; } .dash-actions .btn { flex: 1 1 auto; } }
+  /* Map panel */
+  .mappanel { overflow: hidden; }
+  .maplegend { gap: 6px 16px; padding: 0 24px 12px; font-size: 12px; font-weight: 600; color: var(--night); border-bottom: 1px solid var(--line); }
+  .maplegend i { width: 10px; height: 10px; margin-right: 6px; }
+  .lg-pick { background: var(--gold); box-shadow: inset 0 0 0 1px #8F5300; }
+  .lg-shel { background: #22304F; } .lg-urg { background: var(--brick); } .lg-road { background: var(--moss); }
+  .lg-mine { width: 18px !important; height: 4px !important; border-radius: 2px !important; vertical-align: 2px !important; background: var(--gold); }
+  .mapbox { border-top: 0; border-radius: 0 0 16px 16px; }
+  .mapbox .leaflet-tile-pane { filter: grayscale(.85) brightness(1.07) contrast(.92); }
+  .leaflet-container { background: var(--fog); font-family: inherit; }
+  .leaflet-bar a { width: 44px !important; height: 44px !important; line-height: 44px !important; color: var(--night); }
+  .leaflet-bar { border: 1px solid var(--line) !important; border-radius: 12px !important; overflow: hidden; box-shadow: 0 2px 6px rgba(23,33,58,.12) !important; }
+  .leaflet-popup-content-wrapper { border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 18px rgba(23,33,58,.14); }
+  .br-route-label { background: #fff; color: var(--night); border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; font-size: 12px; font-weight: 600; box-shadow: 0 2px 6px rgba(23,33,58,.12); }
+  .br-route-label::before { border-top-color: var(--line); }
+  #mapSlot.is-pinning .leaflet-container { cursor: crosshair !important; }
+  .mappanel > .placeless:not(.pinbar) { margin: 12px 24px 0; padding: 10px 12px; border-radius: 12px; background: var(--gold-soft); color: var(--gold-deep); font-size: 14px; }
+  .pinbar { padding: 12px 24px; background: rgba(253,241,218,.6); border-bottom: 1px solid var(--line); color: var(--night); font-size: 14px; }
+  .pinbar p { display: flex; align-items: center; gap: 6px; }
+  .pinbar p svg { width: 16px; height: 16px; color: var(--gold-deep); flex: none; }
+  .pinlist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .pinbar .pinlist button { margin: 0; min-height: 32px; padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; color: var(--mute); background: #fff; border: 1px solid var(--line); text-decoration: none; }
+  .pinbar .pinlist button:hover { color: var(--night); border-color: var(--night); }
+  .pinbar .pinlist button[aria-pressed="true"] { color: var(--gold-deep); background: var(--gold-soft); border-color: rgba(244,165,28,.6); }
+
+  /* ---- Log donation and Add shelter sheets (Stitch design, 2026-12) ---- */
+  .sheet-head { padding: 24px 24px 16px; border-bottom: 1px solid var(--line); align-items: flex-start; }
+  .sheet-head h2 { font-stretch: 116%; font-weight: 600; font-size: 24px; line-height: 30px; letter-spacing: -0.15px; }
+  .sheet-sub, .sheet-head p { font-size: 14px; line-height: 21px; color: var(--mute); margin-top: 4px; }
+  .sheet-x, .sheet-head .iconbtn { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--night); }
+  .sheet-x:hover, .sheet-head .iconbtn:hover { background: var(--fog); }
+  .sheet-x svg, .sheet-head .iconbtn svg { width: 18px; height: 18px; }
+  .sheet-body { padding-top: 24px; }
+  .sform { display: flex; flex-direction: column; gap: 24px; }
+  .sgroup { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .sform .flabel { margin: 0; font-size: 14px; line-height: 18px; }
+  .sform fieldset.sgroup > legend { margin-bottom: 8px; }
+  .shint { font-size: 14px; line-height: 21px; color: var(--mute); }
+  .sform .field { min-height: 44px; padding: 8px 16px; font-size: 14px; }
+  .ifield { position: relative; }
+  .ifield > svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--mute); pointer-events: none; }
+  .ifield .field { padding-left: 40px; }
+  .pchips { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+  .pchip { min-height: 44px; padding: 4px 16px; border-radius: 999px; border: 1px solid var(--line); background: #fff; font-weight: 600; font-size: 14px; color: var(--night); }
+  .pchip:hover { border-color: var(--night); }
+  .pchip[aria-pressed="true"] { border-color: var(--gold); background: var(--gold-soft); }
+  .qtile { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+  .qtile-h { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+  .qtile-h svg { width: 18px; height: 18px; color: var(--mute); }
+  .qstep { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .qstep button { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
+  .qstep button:hover { background: var(--fog); }
+  .qstep button svg { width: 18px; height: 18px; }
+  .qstep input { width: 100%; min-width: 0; height: 44px; text-align: center; border: 0; background: transparent; font-stretch: 116%; font-weight: 600; font-size: 24px; font-variant-numeric: tabular-nums; -moz-appearance: textfield; }
+  .qstep input:focus { outline: 2px solid var(--night); border-radius: 8px; }
+  .qstep input::-webkit-inner-spin-button, .qstep input::-webkit-outer-spin-button, .stepper-row input::-webkit-inner-spin-button, .stepper-row input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .stepper-row { display: flex; width: 100%; border-radius: 12px; }
+  .stepper-row button { width: 44px; height: 44px; flex: none; color: var(--night); }
+  .stepper-row button svg { width: 18px; height: 18px; }
+  .stepper-row input { flex: 1; min-width: 44px; width: auto; height: 44px; font-size: 16px; -moz-appearance: textfield; }
+  .switch-box { align-items: flex-start; gap: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+  .switch-box .track { width: 48px; height: 28px; margin-top: 2px; }
+  .switch-box .track::after { width: 22px; height: 22px; }
+  .switch-box input:checked + .track::after { transform: translateX(20px); }
+  .locrow { flex-wrap: wrap; gap: 8px 16px; font-size: 14px; }
+  .locbtn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 16px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--night); font-weight: 600; font-size: 14px; flex: none; }
+  .locbtn:hover { border-color: var(--night); }
+  .locbtn svg { width: 18px; height: 18px; }
+  .pickmap .leaflet-tile-pane { filter: grayscale(.85) brightness(1.07) contrast(.92); }
+  .sform .btn, .sheet-foot .btn { min-height: 44px; font-size: 16px; }
+  .sheet-foot { padding: 16px 24px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: #fff; }
+  /* ---- History dialog and Demo tools sheet (Stitch design, 2026-12) ---- */
+  [hidden] { display: none !important; }
+  dialog.sheet-wide { width: min(720px, 100vw); }
+  .audit-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 16px 24px; border-bottom: 1px solid var(--line); }
+  .audit-show { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+  .audit-show .field { width: auto; min-height: 44px; padding: 8px 36px 8px 14px; font-size: 15px; }
+  .audit-body { padding-top: 16px; display: flex; flex-direction: column; gap: 16px; }
+  .audit-box { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 12px; }
+  .audit { font-size: 14px; }
+  .audit th { background: var(--fog); color: var(--mute); font-size: 14px; padding: 10px 16px; border-bottom: 1px solid var(--line); z-index: 1; }
+  .audit td { padding: 10px 16px; border-bottom: 1px solid var(--line); line-height: 1.45; }
+  .audit tr:last-child td { border-bottom: 0; }
+  .audit .a-when { color: var(--mute); white-space: nowrap; }
+  .audit .a-who { white-space: nowrap; }
+  .audit .a-empty td { text-align: center; color: var(--mute); padding: 28px 16px; }
+  .audit .a-err td { color: var(--brick); }
+  .act-tag, .audit .act-tag { display: inline-flex; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; background: var(--fog); color: var(--night); }
+  .act-tag.t-navy { background: #E3E8F3; color: #22325A; }
+  .act-tag.t-moss { background: #E3F2EA; color: #1F5A3F; }
+  .act-tag.t-gold { background: var(--gold-soft); color: #7A4E00; }
+  .act-tag.t-amber { background: #FBEBD3; color: #8A4B08; }
+  .act-tag.t-brick { background: #FBE6E1; color: var(--brick); }
+  .act-tag.t-grey { background: #ECEEF2; color: #4A5468; }
+  .audit-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; min-height: 44px; }
+  .audit-foot .btn { min-height: 44px; }
+  @media (max-width: 639px) {
+    .audit-bar { padding: 12px 16px; flex-wrap: nowrap; }
+    .audit-show { flex: 1; min-width: 0; } .audit-show .field { width: 100%; font-size: 14px; }
+    .audit-body { background: var(--fog); padding-top: 12px; }
+    .audit-box { border: 0; border-radius: 0; overflow: visible; }
+    .audit thead { display: none; }
+    .audit, .audit tbody { display: block; }
+    .audit tr { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "what when" "msg msg" "who who"; gap: 8px; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; margin-bottom: 10px; }
+    .audit td { padding: 0; border: 0; }
+    .audit .a-when { grid-area: when; align-self: center; } .audit .a-what { grid-area: what; }
+    .audit .a-msg { grid-area: msg; font-size: 15px; } .audit .a-who { grid-area: who; color: var(--mute); }
+    .audit .a-empty { display: block; } .audit .a-empty td { display: block; }
+  }
+  .covered-note { display: flex; align-items: center; gap: 8px; margin: 0 24px 20px; font-size: 14px; color: var(--mute); }
+  .covered-note svg { width: 16px; height: 16px; color: var(--moss); flex: none; }
+  .sheet-demo .sheet-body { padding-top: 0; }
+  .demo-sec { display: flex; flex-direction: column; gap: 14px; padding: 24px 0; }
+  .demo-sec + .demo-sec { margin-top: 0; padding-top: 24px; border-top: 1px solid var(--line); }
+  .demo-sec h3 { font-stretch: 116%; font-weight: 600; font-size: 19px; line-height: 24px; }
+  .demo-sec > .shint { margin-top: -8px; font-size: 15px; }
+  .demo-sec .btn { min-height: 44px; font-size: 16px; }
+  .duel { gap: 8px; }
+  .duel-card { display: flex; flex-direction: column; gap: 6px; border-radius: 12px; padding: 14px 16px; }
+  .duel-h { display: flex; align-items: center; justify-content: space-between; }
+  .duel-h b { font-size: 15px; } .duel-h svg { width: 18px; height: 18px; color: var(--mute); }
+  .duel-card.won .duel-h svg { color: var(--moss); } .duel-card.lost .duel-h svg { color: var(--brick); }
+  .duel-card.won span { color: #1F5A3F; } .duel-card.lost span { color: var(--brick); }
+  .verdict { border: 1px solid transparent; border-radius: 12px; padding: 14px 16px; font-size: 15px; }
+  .verdict.ok { border-color: rgba(47,122,88,.45); } .verdict.bad { border-color: rgba(180,65,45,.45); }
+  .race-row { display: flex; align-items: flex-end; gap: 16px; }
+  .stepper-fit { width: auto; }
+  .stepper-fit input { flex: none; width: 64px; }
+  .race-row > .btn { min-height: 46px; }
+  .rbox { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--fog); }
+  .rbox .rdots { gap: 8px; }
+  .rlegend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 600; }
+  .rlegend span { display: inline-flex; align-items: center; gap: 6px; } .rlegend span[aria-hidden] { color: var(--mute); }
+  .rkey { width: 10px; height: 10px; border-radius: 50%; background: #8A94A8; display: inline-block; }
+  .rkey.won { background: var(--gold); } .rkey.lost { background: var(--brick); }
+  .rdot.lost { background: #C9826F; }
+  .wxsims { display: flex; flex-wrap: wrap; gap: 8px; }
+  .wxsim { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 16px; border-radius: 999px; border: 1px solid var(--line); background: #fff; font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .wxsim:hover:not(:disabled) { border-color: var(--night); }
+  .wxsim:disabled { opacity: .5; cursor: not-allowed; }
+  .wxsim.on { background: #FBE6E1; border-color: var(--brick); color: #7A2A1C; }
+  .wxsim svg { width: 18px; height: 18px; color: var(--brick); }
+  .wxstate { font-size: 15px; margin-top: 12px; }
+  .btn-danger-line { background: #fff; color: var(--brick); border: 1px solid var(--brick); }
+  .btn-danger-line:hover { background: #FBE6E1; }
+  .btn-brick { background: var(--brick); color: #fff; } .btn-brick:hover { filter: brightness(.94); }
+  .reset-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border: 1px solid var(--brick); border-radius: 12px; background: #FBE6E1; font-weight: 600; font-size: 14px; color: #7A2A1C; }
+  @media (max-width: 639px) { .race-row { flex-direction: column; align-items: stretch; } .race-row > .btn { width: 100%; } }
+
+  @media (max-width: 639px) { .sheet-head { padding: 20px 16px 14px; } .sheet-body { padding-left: 16px; padding-right: 16px; } .sheet-foot { padding-left: 16px; padding-right: 16px; } .qtile { padding: 12px; } }
+
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body class="bg-fog text-night font-sans antialiased min-h-screen">
 
 <!-- Header (static, never re-rendered so typing is not interrupted) -->
-<header class="border-b border-line">
-  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center gap-x-3 sm:gap-x-5 gap-y-3">
-    <div class="flex items-center gap-2.5 mr-auto sm:mr-0">
-      <svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true">
-        <rect width="32" height="32" rx="9" fill="#17213A"/>
-        <rect x="7" y="8.5" width="18" height="4" rx="2" fill="#F4A51C"/>
-        <rect x="7" y="14.5" width="18" height="4" rx="2" fill="#F4A51C" fill-opacity=".72"/>
-        <rect x="7" y="20.5" width="18" height="4" rx="2" fill="#F4A51C" fill-opacity=".45"/>
-      </svg>
-      <div class="leading-none">
-        <div class="wide font-bold text-[1.0625rem]">Blanket Run</div>
-        <div class="live mt-1"><span id="liveDot" class="dot"></span><span id="liveText">Connecting</span></div>
-      </div>
+<header class="appbar">
+  <div class="appbar-in">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+          <path d="M5 7C5 5.9 5.9 5 7 5H17C18.66 5 20 6.34 20 8V10C20 11.66 18.66 13 17 13H7C5.34 13 4 14.34 4 16V17C4 18.1 4.9 19 6 19H18" stroke="#F4A51C" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M7 9H16" stroke="#F4A51C" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <span class="brand-name wide">Blanket Run</span>
+        <span class="live"><span id="liveDot" class="dot"></span><span id="liveText">Connecting</span></span>
+      </span>
     </div>
-    <nav id="roles" class="seg" role="tablist" aria-label="Choose a view">
-      <span class="seg-thumb" aria-hidden="true"></span>
-      <button role="tab" data-role="volunteer" class="role">Volunteer</button>
-      <button role="tab" data-role="coordinator" class="role">Coordinator</button>
-    </nav>
-    <label id="nameBox" class="namechip sm:ml-auto" title="Change your name">
-      <span id="avatar" class="avatar" aria-hidden="true"></span>
-      <span class="sr-only">Your name</span>
-      <input id="name" class="namein" maxlength="24" autocomplete="given-name" placeholder="Your name">
-      <i data-lucide="pencil" class="w-3.5 h-3.5 text-mute"></i>
-    </label>
+    <div class="appbar-right">
+      <nav id="roles" class="seg" role="tablist" aria-label="Choose a view">
+        <span class="seg-thumb" aria-hidden="true"></span>
+        <button role="tab" data-role="volunteer" class="role">Volunteer</button>
+        <button role="tab" data-role="coordinator" class="role">Coordinator</button>
+      </nav>
+      <label id="nameBox" class="namechip" title="Change your name">
+        <span id="avatar" class="avatar" aria-hidden="true"></span>
+        <span class="sr-only">Your name</span>
+        <input id="name" class="namein" maxlength="24" autocomplete="given-name" placeholder="Your name">
+        <i data-lucide="pencil" class="w-3.5 h-3.5 text-mute"></i>
+      </label>
+      <div id="acctBox" class="acct" style="display:none"></div>
+    </div>
   </div>
 </header>
+<!-- Full-width bands under the header: the cold-night banner and the drive's progress -->
+<div id="bands"></div>
 
-<main id="main" class="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-28"></main>
+<main id="main" class="max-w-[1200px] mx-auto px-4 sm:px-6 pt-7 pb-28"></main>
 
 <!-- Coordinator sheets (static, so live updates never wipe what is being typed) -->
 <dialog id="dlgDonation" class="sheet" aria-labelledby="tDonation">
   <div class="sheet-inner">
     <div class="sheet-head">
-      <div><h2 id="tDonation" class="wide text-xl font-semibold">Log a donation</h2>
-        <p class="text-mute mt-1">Volunteers see it the moment you add it.</p></div>
-      <button type="button" data-act="close" class="iconbtn" aria-label="Close"><i data-lucide="x"></i></button>
+      <div><h2 id="tDonation" class="sheet-title">Log a donation</h2>
+        <p class="sheet-sub">Volunteers see it the moment you add it.</p></div>
+      <button type="button" data-act="close" class="sheet-x" aria-label="Close Log a donation"><i data-lucide="x"></i></button>
     </div>
-    <form id="donateForm" class="sheet-body space-y-6">
-      <div>
+    <form id="donateForm" class="sheet-body sform" novalidate>
+      <div class="sgroup">
         <label for="dPoint" class="flabel">Collection point</label>
-        <input id="dPoint" name="point" list="pts" required maxlength="40" placeholder="e.g. School Gate" class="field" autofocus>
+        <div class="ifield"><i data-lucide="map-pin"></i>
+          <input id="dPoint" name="point" list="pts" required maxlength="40" placeholder="e.g. School Gate" class="field" autocomplete="off" autofocus></div>
         <datalist id="pts"></datalist>
-        <div id="pointChips" class="flex flex-wrap gap-1.5 mt-2.5"></div>
+        <div id="pointChips" class="pchips" role="group" aria-label="Places used before"></div>
       </div>
-      <fieldset>
+      <fieldset class="sgroup">
         <legend class="flabel">What came in</legend>
-        <div class="choice">
-          <label><input type="radio" name="type" value="blankets" checked><span><i data-lucide="bed-double"></i>Blankets</span></label>
-          <label><input type="radio" name="type" value="jackets"><span><i data-lucide="shirt"></i>Jackets</span></label>
+        <p class="shint">Fill in one or both. They are added to what is already waiting there.</p>
+        <div class="grid grid-cols-2 gap-4 mt-2">
+          <div class="qtile" role="group" aria-labelledby="lBlankets">
+            <span id="lBlankets" class="qtile-h"><i data-lucide="bed-double"></i>Blankets</span>
+            <div class="qstep">
+              <button type="button" data-act="bump" data-for="dBlankets" data-step="-1" aria-label="One blanket fewer"><i data-lucide="minus"></i></button>
+              <input id="dBlankets" name="blankets" type="number" min="0" max="500" value="0" inputmode="numeric" aria-label="Blankets that came in">
+              <button type="button" data-act="bump" data-for="dBlankets" data-step="1" aria-label="One blanket more"><i data-lucide="plus"></i></button>
+            </div>
+          </div>
+          <div class="qtile" role="group" aria-labelledby="lJackets">
+            <span id="lJackets" class="qtile-h"><i data-lucide="shirt"></i>Jackets</span>
+            <div class="qstep">
+              <button type="button" data-act="bump" data-for="dJackets" data-step="-1" aria-label="One jacket fewer"><i data-lucide="minus"></i></button>
+              <input id="dJackets" name="jackets" type="number" min="0" max="500" value="0" inputmode="numeric" aria-label="Jackets that came in">
+              <button type="button" data-act="bump" data-for="dJackets" data-step="1" aria-label="One jacket more"><i data-lucide="plus"></i></button>
+            </div>
+          </div>
         </div>
       </fieldset>
-      <div>
-        <label for="dQty" class="flabel">How many</label>
-        <div class="stepper stepper-lg">
-          <button type="button" data-act="bump" data-for="dQty" data-step="-1" aria-label="One fewer"><i data-lucide="minus"></i></button>
-          <input id="dQty" name="qty" type="number" min="1" max="500" required value="10" inputmode="numeric">
-          <button type="button" data-act="bump" data-for="dQty" data-step="1" aria-label="One more"><i data-lucide="plus"></i></button>
-        </div>
+      <div class="sgroup">
+        <span class="flabel">Where it is</span>
+        <div class="locrow"><input type="hidden" name="lat"><input type="hidden" name="lon">
+          <button type="button" data-act="locate" class="locbtn"><i data-lucide="locate-fixed"></i>Use my location</button>
+          <span data-locnote aria-live="polite">Or tap the map. A place logged before keeps its spot.</span></div>
+        <div class="pickmap" data-pickmap></div>
       </div>
-      <button class="btn btn-gold w-full py-3">Add bundle</button>
     </form>
+    <div class="sheet-foot"><button form="donateForm" class="btn btn-gold w-full">Log donation</button></div>
   </div>
 </dialog>
 
 <dialog id="dlgShelter" class="sheet" aria-labelledby="tShelter">
   <div class="sheet-inner">
     <div class="sheet-head">
-      <div><h2 id="tShelter" class="wide text-xl font-semibold">Add a shelter</h2>
-        <p class="text-mute mt-1">Volunteers can deliver to it straight away.</p></div>
-      <button type="button" data-act="close" class="iconbtn" aria-label="Close"><i data-lucide="x"></i></button>
+      <div><h2 id="tShelter" class="sheet-title">Add a shelter</h2>
+        <p class="sheet-sub">It starts getting deliveries as soon as it is added.</p></div>
+      <button type="button" data-act="close" class="sheet-x" aria-label="Close Add a shelter"><i data-lucide="x"></i></button>
     </div>
-    <form id="shelterForm" class="sheet-body space-y-6">
-      <div>
-        <label for="sName" class="flabel">Name</label>
-        <input id="sName" name="name" required maxlength="40" class="field" placeholder="e.g. Yamuna Pushta Shelter" autofocus>
+    <form id="shelterForm" class="sheet-body sform" novalidate>
+      <div class="sgroup">
+        <label for="sName" class="flabel">Shelter name</label>
+        <input id="sName" name="name" required maxlength="40" class="field" placeholder="e.g. Rain Basera" autocomplete="off" autofocus>
       </div>
-      <div class="grid grid-cols-2 gap-3">
-        <div><label for="sBlankets" class="flabel">Blankets needed</label><input id="sBlankets" name="blankets" type="number" min="0" value="0" inputmode="numeric" class="field num"></div>
-        <div><label for="sJackets" class="flabel">Jackets needed</label><input id="sJackets" name="jackets" type="number" min="0" value="0" inputmode="numeric" class="field num"></div>
-      </div>
-      <label class="switch">
+      <fieldset class="sgroup">
+        <legend class="flabel">What it needs</legend>
+        <div class="grid grid-cols-2 gap-4">
+          <div role="group" aria-labelledby="lsB">
+            <span id="lsB" class="qtile-h mb-1"><i data-lucide="bed-double"></i>Blankets</span>
+            <div class="stepper stepper-row">
+              <button type="button" data-act="bump" data-for="sBlankets" data-step="-1" aria-label="One blanket fewer"><i data-lucide="minus"></i></button>
+              <input id="sBlankets" name="blankets" type="number" min="0" max="1000" value="0" inputmode="numeric" aria-label="Blankets needed">
+              <button type="button" data-act="bump" data-for="sBlankets" data-step="1" aria-label="One blanket more"><i data-lucide="plus"></i></button>
+            </div>
+          </div>
+          <div role="group" aria-labelledby="lsJ">
+            <span id="lsJ" class="qtile-h mb-1"><i data-lucide="shirt"></i>Jackets</span>
+            <div class="stepper stepper-row">
+              <button type="button" data-act="bump" data-for="sJackets" data-step="-1" aria-label="One jacket fewer"><i data-lucide="minus"></i></button>
+              <input id="sJackets" name="jackets" type="number" min="0" max="1000" value="0" inputmode="numeric" aria-label="Jackets needed">
+              <button type="button" data-act="bump" data-for="sJackets" data-step="1" aria-label="One jacket more"><i data-lucide="plus"></i></button>
+            </div>
+          </div>
+        </div>
+      </fieldset>
+      <label class="switch switch-box">
         <input type="checkbox" name="urgent" role="switch">
         <span class="track" aria-hidden="true"></span>
-        <span><span class="font-semibold block">Urgent</span><span class="text-mute text-[.9375rem]">Listed first and tagged for everyone.</span></span>
+        <span><span class="font-semibold block">Urgent</span><span class="shint">Listed first and tagged for everyone.</span></span>
       </label>
-      <button class="btn btn-night w-full py-3">Add shelter</button>
+      <div class="sgroup">
+        <span class="flabel">Where it is</span>
+        <div class="locrow"><input type="hidden" name="lat"><input type="hidden" name="lon">
+          <button type="button" data-act="locate" class="locbtn"><i data-lucide="locate-fixed"></i>Use my location</button>
+          <span data-locnote aria-live="polite">Or tap the map to put the shelter on it.</span></div>
+        <div class="pickmap" data-pickmap></div>
+      </div>
+      <button class="btn btn-night w-full">Add shelter</button>
     </form>
   </div>
 </dialog>
 
-<dialog id="dlgDemo" class="sheet" aria-labelledby="tDemo">
+<dialog id="dlgDemo" class="sheet sheet-demo" aria-labelledby="tDemo">
   <div class="sheet-inner">
     <div class="sheet-head">
-      <div><h2 id="tDemo" class="wide text-xl font-semibold">Demo tools</h2>
-        <p class="text-mute mt-1">For showing Blanket Run to other people. Volunteers and coordinators never need these.</p></div>
-      <button type="button" data-act="close" class="iconbtn" aria-label="Close"><i data-lucide="x"></i></button>
+      <div><h2 id="tDemo" class="sheet-title">Demo tools</h2>
+        <p class="sheet-sub">Show how Blanket Run behaves when things go wrong. Volunteers and coordinators never need these.</p></div>
+      <button type="button" data-act="close" class="sheet-x" aria-label="Close Demo tools"><i data-lucide="x"></i></button>
     </div>
     <div class="sheet-body">
     <section class="demo-sec">
+      <h3>Two volunteers, one bundle</h3>
+      <p class="shint">Asha and Ben press Claim on the same bundle at the same moment. One gets it, the other is told "Too late", and the bundle is never counted twice.</p>
+      <button type="button" data-act="duel" id="duelGo" class="btn btn-gold w-full"><i data-lucide="swords"></i>Run the conflict</button>
+      <div id="duelOut" aria-live="polite"></div>
+    </section>
+    <section class="demo-sec">
     <h3>Race test</h3>
-    <p class="text-mute text-[.9375rem] mt-0.5 mb-4">Simulated volunteers all tap Claim on the same bundle at once. Exactly one should get it.</p>
-    <form id="raceForm" class="space-y-5">
-      <div>
-        <label for="rBundle" class="flabel">Bundle</label>
-        <select id="rBundle" name="bundle" class="field" required autofocus></select>
+    <p class="shint">Simulated volunteers all tap Claim on the same bundle at once. Exactly one should get it.</p>
+    <form id="raceForm" class="flex flex-col gap-4">
+      <div class="sgroup">
+        <label for="rBundle" class="flabel">Which bundle</label>
+        <select id="rBundle" name="bundle" class="field" required></select>
       </div>
-      <div>
-        <label for="rCount" class="flabel">Volunteers</label>
-        <div class="stepper stepper-lg">
-          <button type="button" data-act="bump" data-for="rCount" data-step="-10" aria-label="Ten fewer"><i data-lucide="minus"></i></button>
-          <input id="rCount" name="count" type="number" min="2" max="200" required value="50" inputmode="numeric">
-          <button type="button" data-act="bump" data-for="rCount" data-step="10" aria-label="Ten more"><i data-lucide="plus"></i></button>
+      <div class="race-row">
+        <div class="sgroup" role="group" aria-labelledby="lrCount">
+          <span id="lrCount" class="flabel">How many volunteers</span>
+          <div class="stepper stepper-row stepper-fit">
+            <button type="button" data-act="bump" data-for="rCount" data-step="-10" aria-label="Ten fewer"><i data-lucide="minus"></i></button>
+            <input id="rCount" name="count" type="number" min="2" max="200" required value="50" inputmode="numeric" aria-label="How many volunteers">
+            <button type="button" data-act="bump" data-for="rCount" data-step="10" aria-label="Ten more"><i data-lucide="plus"></i></button>
+          </div>
         </div>
+        <button id="raceGo" class="btn btn-night flex-1"><i data-lucide="zap"></i>Start the race</button>
       </div>
-      <button id="raceGo" class="btn btn-night w-full py-3"><i data-lucide="zap"></i>Start race</button>
-      <div id="raceOut" class="space-y-4"></div>
+      <div id="raceOut" class="flex flex-col gap-3" aria-live="polite"></div>
     </form>
     </section>
     <section class="demo-sec">
       <h3>Cold night</h3>
+      <p class="shint">Pretend tonight is colder to see the cold-night tags and the volunteer banner. Both say it is simulated.</p>
       <div id="demoWeather"></div>
     </section>
     <section class="demo-sec">
       <h3>Start over</h3>
-      <p class="text-mute text-[.9375rem] mt-0.5">Empties every table and loads the demo shelters and bundles again.</p>
-      <button type="button" data-act="reset" class="btn btn-line btn-sm mt-3"><i data-lucide="rotate-ccw"></i>Reset demo data</button>
+      <p class="shint">Empties every table and loads the demo shelters and bundles again.</p>
+      <div><button type="button" data-act="reset-ask" id="resetAsk" class="btn btn-danger-line"><i data-lucide="rotate-ccw"></i>Reset demo data</button></div>
+      <div id="resetConfirm" class="reset-confirm" hidden>
+        <span>Reset all demo data? This cannot be undone.</span>
+        <div class="flex gap-2">
+          <button type="button" data-act="reset-cancel" class="btn btn-line">Cancel</button>
+          <button type="button" data-act="reset" class="btn btn-brick">Confirm reset</button>
+        </div>
+      </div>
     </section>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dlgAudit" class="sheet sheet-wide" aria-labelledby="tAudit">
+  <div class="sheet-inner">
+    <div class="sheet-head">
+      <div><h2 id="tAudit" class="sheet-title">History</h2>
+        <p class="sheet-sub">Every claim, delivery, return, expiry and change, with who did it. Newest first.</p></div>
+      <button type="button" data-act="close" class="sheet-x" aria-label="Close History"><i data-lucide="x"></i></button>
+    </div>
+    <div class="audit-bar">
+      <label class="audit-show"><span>Show</span>
+        <select id="auditFilter" class="field">
+          <option value="">Everything</option><option value="claim">Claims</option><option value="deliver">Deliveries</option>
+          <option value="release">Returns</option><option value="expire">Expired claims</option><option value="set-need">Need changes</option>
+        </select></label>
+      <button type="button" data-act="audit-csv" class="locbtn"><i data-lucide="download"></i>Download CSV</button>
+    </div>
+    <div class="sheet-body audit-body">
+      <div class="audit-box"><table class="audit"><thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Details</th></tr></thead><tbody id="auditRows"></tbody></table></div>
+      <div class="audit-foot"><span id="auditCount" class="text-mute num"></span>
+        <button type="button" data-act="audit-more" id="auditMore" class="btn btn-line" style="display:none">Load older</button></div>
     </div>
   </div>
 </dialog>
@@ -412,13 +895,83 @@ let seen = null, lastRunId, lastDone = null, wantTicket = false, lastPts = null;
 let raceRunning = false, lastRaceKey = null;
 const shown = {}, barW = {};
 const isNew = k => seen && !seen.has(k);
-const myRun = () => S.runs.find(r => r.volunteer === name.trim());
+const myRun = () => S.runs.find(r => isMine(r.volunteerId, r.volunteer));
 
 // ---------- API ----------
-async function api(method, url, body) {
+// config.js sets BLANKET_API: empty for the local server, the API Gateway URL on Amplify.
+const API = (window.BLANKET_API || '') + '/api';
+async function post(url, body, method = 'POST') {
+  const headers = { 'Content-Type': 'application/json' };
+  const token = await idToken();
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const r = await fetch(API + url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401 && AUTH) { signOut(); say('Please sign in again.', 'bad'); }
+  return r;
+}
+
+// ---------- sign-in (Cognito; only on AWS, where config.js sets BLANKET_AUTH) ----------
+// Plain calls to Cognito's API: sign up, sign in with email and password, refresh. The ID token carries the
+// volunteer's name and whether they are in the coordinators group; the API checks it on every change.
+const AUTH = window.BLANKET_AUTH || null;
+let session = null;                 // { idToken, refreshToken, exp }
+try { session = JSON.parse(localStorage.getItem('br-session')); } catch {}
+const claimsOf = t => { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch { return {}; } };
+function me() {
+  if (!AUTH) return null;
+  if (!session) return null;
+  const c = claimsOf(session.idToken), g = c['cognito:groups'] || [];
+  return { id: c.sub, name: (c.name || c.email || '').slice(0, 24), email: c.email, coordinator: g.includes('coordinators') };
+}
+async function cognito(action, body) {
+  const r = await fetch(`https://cognito-idp.${AUTH.region}.amazonaws.com/`, { method: 'POST',
+    headers: { 'Content-Type': 'application/x-amz-json-1.1', 'X-Amz-Target': 'AWSCognitoIdentityProviderService.' + action },
+    body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.message || 'Sign-in failed. Try again.');
+  return d;
+}
+function keep(res, refreshToken) {
+  session = { idToken: res.IdToken, refreshToken: res.RefreshToken || refreshToken, exp: Date.now() + (res.ExpiresIn - 60) * 1000 };
+  store.set('br-session', JSON.stringify(session));
+  name = me().name; store.set('br-name', name);
+}
+async function signIn(email, password) {
+  const d = await cognito('InitiateAuth', { ClientId: AUTH.clientId, AuthFlow: 'USER_PASSWORD_AUTH', AuthParameters: { USERNAME: email, PASSWORD: password } });
+  keep(d.AuthenticationResult);
+}
+async function signUp(fullName, email, password) {
+  await cognito('SignUp', { ClientId: AUTH.clientId, Username: email, Password: password,
+    UserAttributes: [{ Name: 'email', Value: email }, { Name: 'name', Value: fullName }] });
+  await signIn(email, password);
+}
+function signOut() {
+  // End the session on Cognito's side too, so the old refresh token can't sign anyone back in.
+  if (session && session.refreshToken) cognito('RevokeToken', { ClientId: AUTH.clientId, Token: session.refreshToken }).catch(() => {});
+  session = null; name = ''; needChange = null; authMode = 'in';
+  document.querySelectorAll('.authcard input').forEach(i => { i.value = ''; });
+  try { localStorage.removeItem('br-session'); } catch {}
+  store.set('br-name', ''); role = 'volunteer';
+  render();
+}
+let refreshing = null;
+async function idToken() {
+  if (!AUTH || !session) return null;
+  if (Date.now() < session.exp) return session.idToken;
+  refreshing ??= cognito('InitiateAuth', { ClientId: AUTH.clientId, AuthFlow: 'REFRESH_TOKEN_AUTH', AuthParameters: { REFRESH_TOKEN: session.refreshToken } })
+    .then(d => keep(d.AuthenticationResult, session.refreshToken), () => { session = null; try { localStorage.removeItem('br-session'); } catch {} })
+    .finally(() => { refreshing = null; });
+  await refreshing;
+  return session ? session.idToken : null;
+}
+const isCoordinator = () => !AUTH || !!(me() && me().coordinator);
+// Is this run or bundle mine? By account when signed in, by name locally.
+const isMine = (id, nm) => AUTH ? !!(me() && id && id === me().id) : !!nm && nm === name.trim();
+// quiet: codes the caller handles itself, answered as { failed: body } instead of a toast.
+async function api(method, url, body, quiet = []) {
   try {
-    const r = await fetch('/api' + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const r = await post(url, body, method);
     const data = await r.json().catch(() => ({}));
+    if (!r.ok && quiet.includes(data.code)) return { failed: data };
     if (!r.ok) { say(data.error || 'Request failed', 'bad'); await load(); return null; }
     return data;
   } catch { say('Cannot reach the server. Check your connection.', 'bad'); return null; }
@@ -428,19 +981,34 @@ let loading = null, reloadAgain = false;
 function load() {
   if (loading) { reloadAgain = true; return loading; }
   loading = (async () => {
-    try { do { reloadAgain = false; S = await (await fetch('/api/state')).json(); render(); } while (reloadAgain); }
+    try { do { reloadAgain = false; S = await (await fetch(API + '/state')).json(); lastRev = S.rev; render(); } while (reloadAgain); }
     finally { loading = null; }
   })();
   return loading;
 }
 
+// kind: 'ok' (moss, success), 'bad' (brick, error) or 'info' (navy, neutral). Errors are announced at once.
 function say(text, kind = 'ok') {
   const t = $('#toast');
   t.dataset.kind = kind;
-  t.innerHTML = `<span class="toast-dot"></span><span>${esc(text)}</span>`;
-  t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 4200);
+  t.setAttribute('role', kind === 'bad' ? 'alert' : 'status');
+  const icon = { ok: 'circle-check', bad: 'circle-alert', info: 'info' }[kind] || 'info';
+  t.innerHTML = `<i data-lucide="${icon}" aria-hidden="true"></i><span>${esc(text)}</span>`;
+  lucide.createIcons({ nodes: [t] });
+  t.classList.remove('show'); void t.offsetWidth; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
 }
+// Sign-in fields start read-only so the browser does not fill a saved account in by itself when the page
+// opens (for example right after someone signs out). They unlock the moment a person taps or tabs into them.
+const unlock = e => { const i = e.target.closest && e.target.closest('input[data-unlock]'); if (i) { i.removeAttribute('readonly'); i.removeAttribute('data-unlock'); } };
+document.addEventListener('pointerdown', unlock, true);
+document.addEventListener('focusin', unlock, true);
+function closeAcctMenu() {
+  document.querySelectorAll('.acct-menu').forEach(m => { m.hidden = true; });
+  document.querySelectorAll('[data-act="acctmenu"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+}
+document.addEventListener('click', e => { if (!e.target.closest('.acct-narrow')) closeAcctMenu(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAcctMenu(); });
 
 function spark(x, y) {
   if (reduce) return;
@@ -453,11 +1021,21 @@ function spark(x, y) {
 // ---------- live updates ----------
 function setLive(on) { $('#liveDot').dataset.on = on; $('#liveText').textContent = on ? 'Live' : 'Reconnecting'; }
 function ping() { const d = $('#liveDot'); d.classList.remove('ping'); void d.offsetWidth; d.classList.add('ping'); }
+// No server holds a connection open: every change moves a counter in DynamoDB, and each screen asks for it
+// every 2 seconds (every 15 while the tab is hidden). One small read; the full state loads only on a change.
+let lastRev = null, pollTimer;
+async function poll() {
+  clearTimeout(pollTimer);
+  try {
+    const { rev } = await (await fetch(API + '/rev')).json();
+    setLive(true);
+    if (rev !== lastRev) { if (lastRev !== null) ping(); await load(); }
+  } catch { setLive(false); }
+  pollTimer = setTimeout(poll, document.hidden ? 15000 : 2000);
+}
 function connect() {
-  const es = new EventSource('/api/events');
-  es.onopen = () => { setLive(true); load(); };
-  es.addEventListener('change', () => { ping(); load(); });
-  es.onerror = () => setLive(false);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+  load().then(() => setLive(true), () => setLive(false)).finally(poll);
 }
 
 // ---------- pieces ----------
@@ -469,23 +1047,36 @@ function flow() {
   const road = S.runs.reduce((n, r) => n + r.qty, 0);
   const del = S.delivered.q, total = wait + road + del;
   const pct = v => total ? Math.round(v / total * 1000) / 10 : 0;
-  const key = (cls, k, v, label) => `<div><span class="key ${cls}"></span><span class="wide text-xl">${count(k, v)}</span> <span class="text-mute">${label}</span></div>`;
-  return `<section aria-label="Progress of the drive">
-    <div class="flowbar" role="img" aria-label="${del} delivered, ${road} on the road, ${wait} waiting for pickup">
+  const key = (cls, k, v, label) => `<div class="fkey"><span class="key ${cls}" aria-hidden="true"></span><span class="fnum wide">${count(k, v)}</span><span class="flabel2">${label}</span></div>`;
+  return `<section class="band band-flow" aria-label="Tonight's drive progress"><div class="band-in">
+    <div class="flowbar" role="img" aria-label="Drive progress: ${del} delivered, ${road} on the road, ${wait} waiting for pickup out of ${total} total">
       ${bar('f-del', pct(del), 'seg-del')}${bar('f-road', pct(road), 'seg-road')}${bar('f-wait', pct(wait), 'seg-wait')}
     </div>
-    <div class="flex flex-wrap gap-x-7 gap-y-1 mt-3">
+    <div class="fkeys">
       ${key('seg-del', 'del', del, 'delivered')}${key('seg-road', 'road', road, 'on the road')}${key('seg-wait', 'wait', wait, 'waiting for pickup')}
-    </div></section>`;
+    </div></div></section>`;
 }
-
 function need(s, t, editable) {
   const n = s.needs[t], k = `n${s.id}${t}`, orig = Math.max(n.original, n.qty);
   const done = orig ? Math.round((orig - n.qty) / orig * 100) : 0;
   const way = orig ? Math.round(Math.min(n.onTheWay, n.qty) / orig * 100) : 0;
   const status = n.qty === 0
     ? (n.original ? '<span class="text-moss font-medium inline-flex items-center gap-1"><i data-lucide="check" class="w-3.5 h-3.5"></i>Covered</span>' : 'None needed')
-    : (n.onTheWay ? `${n.onTheWay} on the way` : '');
+    : editable ? (n.onTheWay ? `${n.onTheWay} on the way` : '')
+    : `${n.qty} of ${orig} still needed${n.onTheWay ? ` · ${n.onTheWay} on the way` : ''}`;
+  if (editable) {
+    const meterE = `<div class="meter">${bar(k + 'd', done, 'm-done')}${bar(k + 'w', way, 'm-way')}</div>`;
+    const txt = n.qty === 0 ? status : `${n.qty} still needed${n.onTheWay ? `, ${n.onTheWay} on the way` : ''}`;
+    return `<div class="ntile">
+      <span class="ntype ntype-h"><i data-lucide="${ICON[t]}"></i>${CAP[t]}</span>
+      ${meterE}
+      <div class="ntile-foot"><span class="nstatus">${txt}</span>
+      <div class="stepper stepper-split" role="group" aria-label="${esc(s.name)} ${t} needed">
+        <button data-act="need" data-id="${s.id}" data-type="${t}" data-to="${Math.max(0, n.qty - 5)}" aria-label="5 fewer ${t} for ${esc(s.name)}" ${n.qty <= 0 ? 'disabled' : ''}><i data-lucide="minus"></i></button>
+        <input data-act="needset" data-id="${s.id}" data-type="${t}" type="number" min="0" max="1000" inputmode="numeric" value="${n.qty}" aria-label="${esc(s.name)}: ${t} needed">
+        <button data-act="need" data-id="${s.id}" data-type="${t}" data-to="${n.qty + 5}" aria-label="5 more ${t} for ${esc(s.name)}"><i data-lucide="plus"></i></button>
+      </div></div></div>`;
+  }
   const head = editable ? `
     <div class="flex items-center justify-between gap-3">
       <span class="ntype"><i data-lucide="${ICON[t]}"></i>${CAP[t]}</span>
@@ -501,15 +1092,30 @@ function need(s, t, editable) {
   return `<div>${head}${meter}<div class="nstatus">${status}</div></div>`;
 }
 
+// A shelter whose needs are all met, with nothing on the way to it, drops off the lists and the map.
+// Adding it again with a need (same name) brings it back.
+const covered = s => ['blankets', 'jackets'].every(t => !s.needs[t].qty && !s.needs[t].onTheWay);
+const openShelters = () => S.shelters.filter(s => !covered(s));
 function shelters(editable) {
-  const rows = S.shelters.map(s => `
+  const open = openShelters(), done = S.shelters.length - open.length;
+  const doneNote = done ? `<p class="covered-note"><i data-lucide="circle-check"></i>${done} covered ${done === 1 ? 'shelter is' : 'shelters are'} hidden.${editable ? ' Add one again with a need to bring it back.' : ''}</p>` : '';
+  if (editable) {
+    const cards = open.map(s => `
+    <li class="scard">
+      <div class="flex flex-wrap items-center gap-2"><h3 class="scard-h">${esc(s.name)}</h3>${s.urgent ? '<span class="tag tag-urgent"><i data-lucide="circle-alert"></i>Urgent</span>' : ''}${s.coldUrgent ? '<span class="tag tag-cold"><i data-lucide="snowflake"></i>Cold night</span>' : ''}</div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">${need(s, 'blankets', true)}${need(s, 'jackets', true)}</div>
+    </li>`).join('');
+    return `<section class="panel"><div class="panel-head"><div class="ph-row"><h2><i data-lucide="house" class="ph-ico"></i>Shelters</h2><span class="ph-count">${open.length} active tonight</span></div><p>Change a number and every volunteer on the road is told right away.</p></div>
+      <ul class="scards">${cards || `<li class="empty">${done ? 'Every shelter is covered for tonight.' : 'No shelters yet.'}</li>`}</ul>${doneNote}</section>`;
+  }
+  const rows = open.map(s => `
     <li class="srow">
       <div class="flex items-center gap-2"><span class="font-semibold ${editable ? 'text-[1.0625rem]' : ''}">${esc(s.name)}</span>${s.urgent ? '<span class="tag tag-urgent">Urgent</span>' : ''}${s.coldUrgent ? '<span class="tag tag-cold">Cold night</span>' : ''}</div>
       <div class="grid ${editable ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2'} gap-x-6 gap-y-3 mt-3">${need(s, 'blankets', editable)}${need(s, 'jackets', editable)}</div>
     </li>`).join('');
   const sub = editable ? 'Change a number and every volunteer on the road is told right away.' : 'What each one still needs.';
   return `<section class="panel"><div class="panel-head"><h2>Shelters</h2><p>${sub}</p></div>
-    <ul>${rows || '<li class="empty">No shelters yet.</li>'}</ul></section>`;
+    <ul>${rows || `<li class="empty">${done ? 'Every shelter is covered for tonight.' : 'No shelters yet.'}</li>`}</ul>${doneNote}</section>`;
 }
 
 // ---------- weather ----------
@@ -523,10 +1129,10 @@ function coldBanner() {
   const detail = short.length
     ? short.slice(0, 3).join('. ') + (short.length > 3 ? `. ${short.length - 3} more shelters are short too` : '') + '.'
     : 'Everything the shelters asked for is already on the way.';
-  return `<section class="cold mb-6" role="status">
-    <span class="cold-ico"><i data-lucide="snowflake"></i></span>
-    <div><p class="font-semibold">Cold night in ${esc(w.place)}: ${fmtC(w.lowC)} expected${w.simulated ? ' (simulated for a demo)' : ''}.</p>
-    <p class="mt-0.5">${detail}</p></div></section>`;
+  return `<section class="band band-cold" role="region" aria-label="Cold night weather alert"><div class="band-in cold-in">
+    <i data-lucide="thermometer-snowflake" class="cold-i" aria-hidden="true"></i>
+    <p><b>Cold night: ${fmtC(w.lowC)} expected${w.simulated ? ' (simulated for a demo)' : ''}.</b> Shelters that still need blankets or jackets are flagged. <span class="cold-more">${detail}</span></p>
+  </div></section>`;
 }
 
 function weatherPanel() {
@@ -554,22 +1160,43 @@ function weatherPanel() {
 
 // ---------- volunteer ----------
 function onboarding() {
-  return `<section class="ticket" aria-labelledby="obTitle">
-    <form id="nameForm" class="px-6 py-7 sm:px-8 sm:py-8">
-      <h2 id="obTitle" class="wide text-[1.75rem] leading-tight font-semibold">Ready for a run?</h2>
-      <p class="mt-2 text-white/70 max-w-lg">Blanket Run matches donated blankets and jackets with the night shelters that asked for them. A run takes three steps:</p>
-      <ol class="steps mt-5 text-white/85">
+  return `<section class="ticket welcome" aria-labelledby="obTitle">
+    <form id="nameForm" class="px-6 py-7 sm:px-8 sm:py-8" novalidate>
+      <h2 id="obTitle" class="wide text-[1.625rem] sm:text-[2rem] leading-tight font-semibold">Ready for a run?</h2>
+      <p class="mt-2 text-white/90 max-w-prose">Blanket Run matches donated blankets and jackets with the night shelters that asked for them. A run takes three steps:</p>
+      <ol class="steps mt-6 text-white/95">
         <li><span class="step-n">1</span><span><b class="text-white">Claim</b> a bundle waiting at a collection point.</span></li>
         <li><span class="step-n">2</span><span><b class="text-white">Pick it up.</b> The app picks the shelter that needs it most.</span></li>
         <li><span class="step-n">3</span><span><b class="text-white">Deliver it</b> and slide to mark it done.</span></li>
       </ol>
-      <p class="mt-6 text-white/70">Start with your name.</p>
+      ${AUTH ? authForm() : `<p class="mt-6 text-white/70">Start with your name.</p>
       <div class="mt-2 flex gap-2 max-w-md">
         <label for="nameStart" class="sr-only">Your name</label>
         <input id="nameStart" name="n" required maxlength="24" autocomplete="given-name" placeholder="Your name" class="tin">
         <button class="btn btn-gold">Start</button>
-      </div>
+      </div>`}
     </form></section>`;
+}
+let authMode = 'in';            // 'in' or 'up'
+function authForm() {
+  const up = authMode === 'up';
+  return `<div class="mt-7 authcard">
+      <div class="authtabs" role="group" aria-label="Account">
+        <button type="button" data-act="authmode" data-v="in" aria-pressed="${!up}">Sign in</button>
+        <button type="button" data-act="authmode" data-v="up" aria-pressed="${up}">Create account</button>
+      </div>
+      ${up ? `<label class="afield"><span>Your name (shown to coordinators)</span>
+        <input id="aName" name="fullname" required maxlength="24" autocomplete="name" placeholder="e.g. Aarav Mehta" class="tin"></label>` : ''}
+      <label class="afield"><span>Email</span>
+        <input id="aEmail" name="email" type="email" required autocomplete="off" readonly data-unlock inputmode="email" placeholder="you@example.com" class="tin" aria-describedby="authErr"></label>
+      <label class="afield"><span>Password</span>
+        <span class="apass">
+          <input id="aPass" name="password" type="password" required minlength="8" autocomplete="${up ? 'new-password' : 'off'}" readonly data-unlock placeholder="${up ? 'Password (8 or more characters)' : 'Your password'}" class="tin" aria-describedby="authErr">
+          <button type="button" data-act="peek" class="apeek" aria-label="Show password" aria-pressed="false"><i data-lucide="eye"></i></button>
+        </span></label>
+      <p id="authErr" class="autherr" role="alert" aria-live="polite"></p>
+      <button class="btn btn-gold w-full justify-center">${up ? 'Create account and start' : 'Sign in'}</button>
+    </div>`;
 }
 
 function idle(me) {
@@ -596,58 +1223,85 @@ function ticket(mine) {
   const fresh = lastRunId !== undefined && mine.id !== lastRunId;
   const T = LABEL[mine.type], a = mine.alert;
   const dest = a
-    ? `<div class="stop-main"><s>${esc(a.from)}</s></div><div class="stop-sub text-marigold">No longer needs ${T}</div>`
+    ? `<div class="stop-main"><s>${esc(a.from)}</s></div><div class="stop-sub stop-warn"><i data-lucide="circle-alert"></i><span>No longer needs ${T}</span></div>`
     : mine.shelterName
-      ? `<div class="stop-main">${esc(mine.shelterName)}</div><div class="stop-sub">Drop them off here</div>`
+      ? `<div class="stop-main">${esc(mine.shelterName)}</div><div class="stop-sub"><i data-lucide="house"></i><span>Drop them off here</span></div>`
       : `<div class="stop-main text-white/60">No shelter yet</div><div class="stop-sub">You'll be routed as soon as a shelter asks for ${T}.</div>`;
   let foot;
-  if (a) foot = `
+  const nc = needChange && needChange.runId === mine.id ? needChange : null;
+  // The delivery was stopped: a coordinator lowered this shelter's need while the volunteer was on the way.
+  if (nc && !a) foot = `
+    <div class="tk-alert" role="alert"><i data-lucide="triangle-alert"></i>
+      <p>${esc(nc.error)}${nc.altName ? ` <b>${esc(nc.altName)}</b> still needs ${T}.` : ''}</p></div>
+    <div class="tk-actions">
+      ${nc.altName ? `<button data-act="reroute" data-id="${mine.id}" data-alt="${esc(nc.altName)}" class="btn btn-gold">Go to ${esc(nc.altName)}</button>` : ''}
+      <button data-act="deliver-anyway" data-id="${mine.id}" class="btn btn-dark-line">I'm here, deliver all ${mine.qty}</button>
+      <button data-act="release" data-id="${mine.id}" class="btn btn-dark-line">Return bundle</button>
+    </div>`;
+  else if (a) foot = `
     <div class="tk-alert" role="alert"><i data-lucide="triangle-alert"></i>
       <p>${a.altName ? `<b>${esc(a.altName)}</b> still needs ${T}. Take them there instead?` : `No other shelter needs ${T} right now. Return the bundle so it can go out later.`}</p></div>
-    <div class="flex flex-wrap gap-2 mt-3">
+    <div class="tk-actions">
       ${a.altName ? `<button data-act="reroute" data-id="${mine.id}" data-alt="${esc(a.altName)}" class="btn btn-gold">Go to ${esc(a.altName)}</button>` : ''}
       <button data-act="release" data-id="${mine.id}" class="btn btn-dark-line">Return bundle</button>
     </div>`;
   else if (mine.shelterName) foot = `${slider(mine.id)}<button data-act="release" data-id="${mine.id}" class="tk-link">Can't make it? Return the bundle</button>`;
-  else foot = `<button data-act="release" data-id="${mine.id}" class="btn btn-dark-line">Return bundle</button>`;
+  else foot = `<div class="tk-actions"><button data-act="release" data-id="${mine.id}" class="btn btn-dark-line">Return bundle</button></div>`;
   return `<section class="ticket ${fresh ? 'ticket-in' : ''}" aria-labelledby="tkTitle">
     <div class="tk-head"><h2 id="tkTitle" class="tk-title">Your run</h2><span class="tk-no">Bundle #${mine.bundleId}</span></div>
     <ol class="route">
-      <li class="stop"><span class="pin pin-a"></span><div><div class="stop-main">${esc(mine.point)}</div><div class="stop-sub">Pick up ${mine.qty} ${T}</div></div></li>
+      <li class="stop"><span class="pin pin-a"></span><div><div class="stop-main stop-first">${esc(mine.point)}</div><div class="stop-sub"><i data-lucide="${ICON[mine.type]}"></i><span>Pick up <b>${mine.qty}</b> ${T}</span></div></div></li>
       <li class="stop"><span class="pin pin-b ${a ? 'pin-off' : ''}"></span><div>${dest}</div></li>
     </ol>
+    <div class="tk-meta">${runKm(mine) != null ? `<span class="deadline"><i data-lucide="route"></i><span><b>${fmtKm(runKm(mine))}</b> from pickup to shelter</span></span>` : ''}${deadline(mine)}</div>
     <div class="perf" aria-hidden="true"></div>
     <div class="tk-foot">${foot}</div></section>`;
 }
 
+// While on a run: the other shelters that still need this kind of item, nearest to the pickup first.
+function otherShelters(mine) {
+  const t = mine.type, from = pointAt(mine.point);
+  const list = S.shelters.filter(s => s.id !== mine.shelterId)
+    .map(s => ({ s, left: s.needs[t].qty - s.needs[t].onTheWay, d: km(from, shelterAt(s.id)) }))
+    .filter(x => x.left > 0)
+    .sort((x, y) => (x.d ?? 1e9) - (y.d ?? 1e9));
+  if (!list.length) return '';
+  return `<section aria-labelledby="otherH">
+    <div class="sec-head"><h2 id="otherH">Other shelters needing ${LABEL[t]} tonight</h2><span>${list.length} open</span></div>
+    <div class="ocards">${list.map(({ s, left, d }) => `<article class="ocard">
+      <header><h3>${esc(s.name)}</h3>${d != null ? `<span>${fmtKm(d)}</span>` : ''}</header>
+      <p><i data-lucide="${ICON[t]}"></i><span>Still needs <b>${left}</b> ${LABEL[t]}</span></p></article>`).join('')}</div></section>`;
+}
+
 function volunteerView() {
   const me = name.trim(), mine = myRun(), canClaim = me && !mine;
-  const top = !me ? onboarding() : mine ? ticket(mine) : idle(me);
+  const top = !me ? onboarding() : mine ? ticket(mine) + otherShelters(mine) : idle(me);
   const open = S.bundles.filter(b => b.status !== 'DELIVERED');
   const points = [...new Set(open.map(b => b.point))];
-  const hint = !me ? 'Add your name above to claim one.'
+  const hint = !me ? (AUTH ? 'Sign in above to claim one.' : 'Add your name above to claim one.')
     : mine ? 'Finish your run to claim another.'
-    : "Tap Claim and it's yours. If two people tap at once, the first tap wins.";
+    : "Claim takes what the neediest shelter still needs, up to what is waiting. If two people claim the last of it at once, the first one wins.";
   const row = b => {
     const free = b.status === 'AVAILABLE';
+    const n = takeQty(b);
     const right = free
-      ? `<button data-act="claim" data-id="${b.id}" class="btn btn-night btn-sm" ${canClaim ? '' : 'disabled'} aria-label="Claim ${b.qty} ${LABEL[b.type]} at ${esc(b.point)}">Claim</button>`
-      : `<span class="text-[.9375rem]">${b.claimed_by === me ? 'Your run' : 'With ' + esc(b.claimed_by)}</span>`;
+      ? `<button data-act="claim" data-id="${b.id}" data-qty="${n}" class="btn btn-night btn-sm" ${canClaim ? '' : 'disabled'} aria-label="Claim ${n} ${LABEL[b.type]} at ${esc(b.point)}">${n < b.qty ? `Claim ${n}` : 'Claim'}</button>`
+      : `<span class="withchip"><i></i>${isMine(b.claimedById, b.claimed_by) ? 'Your run' : 'With ' + esc(b.claimed_by)}</span>`;
     return `<li class="prow ${free ? '' : 'is-taken'} ${isNew('b' + b.id) ? 'is-new' : ''}">
       <span class="picon"><i data-lucide="${ICON[b.type]}"></i></span>
-      <span class="flex-1"><b class="num">${b.qty}</b> ${LABEL[b.type]}</span>${right}</li>`;
+      <span class="flex-1"><b class="pnum">${b.qty}</b> ${LABEL[b.type]}${free ? ' waiting' : ' on the road'}</span>${right}</li>`;
   };
   const groups = points.map(p => {
     const items = open.filter(b => b.point === p).sort((x, y) => (x.status !== 'AVAILABLE') - (y.status !== 'AVAILABLE'));
     return `<div class="grp"><h3 class="grp-h"><i data-lucide="map-pin"></i>${esc(p)}</h3><ul>${items.map(row).join('')}</ul></div>`;
   }).join('') || '<p class="empty">Nothing waiting right now. New donations show up here as soon as they are logged.</p>';
 
-  return `${coldBanner()}${flow()}
-    <div class="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)] gap-6 lg:gap-8 mt-7 items-start">
+  return `
+    <div class="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,372px)] gap-6 lg:gap-8 items-start">
       <div class="space-y-6">${top}
         <section class="panel"><div class="panel-head"><h2>Pickups waiting</h2><p>${hint}</p></div>${groups}</section>
       </div>
-      <aside>${shelters(false)}</aside>
+      <aside class="space-y-6">${shelters(false)}${mapPanel('Map', mine ? 'Your route is in gold.' : 'Where the pickups and shelters are.')}</aside>
     </div>`;
 }
 
@@ -655,32 +1309,34 @@ function volunteerView() {
 function coordinatorView() {
   const runs = S.runs.map(r => `
     <li class="rrow">
-      <span class="avatar avatar-soft">${esc(initial(r.volunteer))}</span>
-      <div class="flex-1 min-w-0"><div class="font-semibold">${esc(r.volunteer)}</div>
-        <div class="text-mute text-[.9375rem]">${r.qty} ${LABEL[r.type]} from ${esc(r.point)} to ${r.shelterName ? esc(r.shelterName) : 'no shelter yet'}</div></div>
-      ${r.alert ? '<span class="tag tag-alert">Alerted</span>' : ''}
+      <span class="ravatar">${esc(initial(r.volunteer))}</span>
+      <div class="flex-1 min-w-0"><div class="rname">${esc(r.volunteer)}${r.alert ? '<span class="tag tag-alert"><i data-lucide="bell-ring"></i>Alerted</span>' : ''}</div>
+        <div class="rline">${r.qty} ${LABEL[r.type]} from ${esc(r.point)} to ${r.shelterName ? esc(r.shelterName) : 'no shelter yet'}${runKm(r) != null ? ` (${fmtKm(runKm(r))})` : ''}</div>
+        ${r.expiresAt ? `<div class="rends"><i data-lucide="timer"></i>Claim ends ${esc(new Date(r.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</div>` : ''}</div>
     </li>`).join('') || '<li class="empty">Nobody is out right now.</li>';
   const feed = S.activity.map(a => {
     const t = new Date(a.ts.replace(' ', 'T') + 'Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     return `<li class="act ${isNew('a' + a.id) ? 'is-new' : ''}"><span class="adot adot-${esc(a.kind)}"></span><span class="flex-1">${esc(a.msg)}</span><time class="text-mute num text-sm pt-0.5">${t}</time></li>`;
   }).join('') || '<li class="empty">Nothing yet.</li>';
 
-  return `<p class="text-mute max-w-2xl mb-5">Log donations as they arrive and keep each shelter's needs up to date. Every volunteer's screen updates at once, and anyone on the road is told if their shelter no longer needs what they're carrying.</p>
-    <div class="flex flex-col md:flex-row md:items-end gap-5">
-      <div class="flex-1 min-w-0">${flow()}</div>
-      <div class="flex flex-wrap gap-2 shrink-0">
+  return `<div class="dash-top">
+      <div class="flex-1 min-w-0"><h1 class="dash-h1">Tonight's drive</h1>
+        <p class="text-mute max-w-2xl mt-1">Log donations as they arrive and keep each shelter's needs up to date. Anyone on the road is told right away if their shelter no longer needs what they're carrying.</p></div>
+      <div class="dash-actions" role="toolbar" aria-label="Drive actions">
         <button data-act="open" data-dlg="dlgDonation" class="btn btn-gold"><i data-lucide="package-plus"></i>Log donation</button>
         <button data-act="open" data-dlg="dlgShelter" class="btn btn-line"><i data-lucide="house-plus"></i>Add shelter</button>
+        <button data-act="open" data-dlg="dlgAudit" class="btn btn-line"><i data-lucide="history"></i>History</button>
         <button data-act="open" data-dlg="dlgDemo" class="btn btn-line"><i data-lucide="presentation"></i>Demo tools</button>
       </div>
     </div>
-    <div class="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)] gap-6 lg:gap-8 mt-7 items-start">
+    <div class="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,376px)] gap-6 mt-6 items-start">
       <div class="space-y-6">${shelters(true)}
-        <section class="panel"><div class="panel-head"><h2>On the road</h2><p>Volunteers carrying a bundle right now.</p></div><ul>${runs}</ul></section>
+        <section class="panel"><div class="panel-head"><div class="ph-row"><h2><span class="road-dot"></span>On the road</h2><span class="ph-count">${S.runs.length} active run${S.runs.length === 1 ? '' : 's'}</span></div><p>Volunteers carrying a bundle right now. A claim not delivered within ${S.claimMinutes || 45} minutes goes back to the pool.</p></div><ul class="rlist">${runs}</ul></section>
+        ${mapPanel('Map', 'Pickups, shelters and everyone on the road.')}
       </div>
-      <div class="lg:sticky lg:top-6 space-y-6">
+      <div class="lg:sticky lg:top-[92px] space-y-6">
         ${weatherPanel()}
-        <section class="panel"><div class="panel-head"><h2>Activity</h2><p>Newest first.</p></div><ul class="feed">${feed}</ul></section>
+        <section class="panel"><div class="panel-head"><div class="ph-row"><h2>Activity</h2><span class="ph-count">Newest first</span></div></div><ul class="feed">${feed}</ul></section>
       </div>
     </div>`;
 }
@@ -689,15 +1345,20 @@ function coordinatorView() {
 let lastDemoKey = null;
 function syncDemo() {
   const w = S.weather, box = $('#demoWeather');
-  const simTo = w ? w.coldC - 5 : null, key = w ? `${w.simulated}|${w.lowC}|${simTo}` : 'none';
+  // Two simulated lows under the cold threshold, taken from the server's own threshold.
+  const sims = w && w.coldC != null ? [w.coldC - 5, w.coldC - 3] : [];
+  const key = w ? `${w.simulated}|${w.lowC}|${w.forecastLowC}|${sims}` : 'none';
   if (key === lastDemoKey) return;
   lastDemoKey = key;
-  box.innerHTML = !w ? '<p class="text-mute text-[.9375rem] mt-0.5">The weather check is not running.</p>'
-    : w.simulated
-      ? `<p class="text-mute text-[.9375rem] mt-0.5">Simulating a ${fmtC(w.lowC)} night. Shelters still short are tagged "Cold night", and the volunteer banner says it is simulated.</p>
-         <button type="button" data-act="wx-sim" data-v="" class="btn btn-line btn-sm mt-3">Stop simulating</button>`
-      : `<p class="text-mute text-[.9375rem] mt-0.5">Pretend tonight drops to ${fmtC(simTo)} to show the cold-night tags and the volunteer banner. Both say it is simulated.</p>
-         <button type="button" data-act="wx-sim" data-v="${simTo}" class="btn btn-line btn-sm mt-3"><i data-lucide="snowflake"></i>Simulate a ${fmtC(simTo)} night</button>`;
+  if (!w) { box.innerHTML = '<p class="shint">The weather check is not running.</p>'; return; }
+  const real = w.forecastLowC == null ? 'The real forecast is not in yet.' : `The real forecast is ${fmtC(w.forecastLowC)}.`;
+  box.innerHTML = `<div class="wxsims">${sims.map(t => {
+      const on = w.simulated && w.lowC === t;
+      return `<button type="button" data-act="wx-sim" data-v="${t}" class="wxsim${on ? ' on' : ''}" aria-pressed="${on}">${on ? '<i data-lucide="snowflake"></i>' : ''}Simulate ${fmtC(t)}</button>`;
+    }).join('')}
+      <button type="button" data-act="wx-sim" data-v="" class="wxsim"${w.simulated ? '' : ' disabled'}>Stop simulating</button></div>
+    <p class="wxstate num">${w.simulated ? `Simulating ${fmtC(w.lowC)}. ${real}` : `Not simulating. ${real}`}</p>`;
+  lucide.createIcons();
 }
 
 // ---------- race test ----------
@@ -720,42 +1381,37 @@ async function race(bundleId, n) {
   $('#raceGo').disabled = true;
   const out = $('#raceOut');
   out.innerHTML = `
-    <div class="rdots" style="grid-template-columns:repeat(${n > 50 ? 20 : 10},minmax(0,1fr))" aria-hidden="true">${'<span class="rdot"></span>'.repeat(n)}</div>
-    <dl class="grid grid-cols-3 gap-2">
-      <div class="rstat"><dt>Got it</dt><dd id="rWon">0</dd></div>
-      <div class="rstat"><dt>Too late</dt><dd id="rLost">0</dd></div>
-      <div class="rstat"><dt>Waiting</dt><dd id="rWait">${n}</dd></div>
-    </dl>
-    <div id="rVerdict" aria-live="polite"></div>`;
+    <div class="rbox">
+      <div class="rdots" style="grid-template-columns:repeat(${n > 50 ? 20 : 10},minmax(0,1fr))" aria-hidden="true">${'<span class="rdot"></span>'.repeat(n)}</div>
+      <div class="rlegend num">
+        <span><i class="rkey won"></i>Won <b id="rWon">0</b></span><span aria-hidden="true">·</span>
+        <span><i class="rkey lost"></i>Too late <b id="rLost">0</b></span><span aria-hidden="true">·</span>
+        <span><i class="rkey"></i>Waiting <b id="rWait">${n}</b></span>
+      </div>
+    </div>
+    <div id="rVerdict"></div>`;
   const dots = out.querySelectorAll('.rdot');
   let won = 0, lost = 0, other = 0, winner = null;
-  const order = [...Array(n).keys()];               // fire in a random order so the winner varies between runs
-  for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  // All claims run inside one request on the server, at the same moment; the conditional write decides.
   const t0 = performance.now();
-  await Promise.all(order.map(async i => {
-    const volunteer = 'Racer ' + String(i + 1).padStart(2, '0');
-    let kind = 'err';
-    try {
-      const r = await fetch(`/api/bundles/${bundleId}/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ volunteer }) });
-      const body = await r.json().catch(() => ({}));
-      if (r.ok) { kind = 'won'; winner = { volunteer, runId: body.runId }; }
-      else if (body.code === 'ALREADY_CLAIMED') kind = 'lost';
-    } catch {}
-    if (kind === 'won') won++; else if (kind === 'lost') lost++; else other++;
-    dots[i].classList.add(kind);
-    $('#rWon').textContent = won; $('#rLost').textContent = lost; $('#rWait').textContent = n - won - lost - other;
-  }));
-  const ms = Math.round(performance.now() - t0);
-  const st = await (await fetch('/api/state')).json();
-  const holders = st.runs.filter(r => r.bundleId === bundleId).length;
+  const res = await api('POST', '/demo/race', { bundleId, count: n });
+  const results = res ? res.results : [];
+  for (const [i, x] of results.entries()) {
+    const kind = x.outcome === 'won' ? 'won' : x.outcome === 'lost' ? 'lost' : 'err';
+    if (kind === 'won') { won++; winner = { volunteer: x.name }; } else if (kind === 'lost') lost++; else other++;
+    setTimeout(() => { dots[i] && dots[i].classList.add(kind); }, reduce ? 0 : i * 12);
+  }
+  other += n - results.length;
+  $('#rWon').textContent = won; $('#rLost').textContent = lost; $('#rWait').textContent = 0;
+  const ms = res ? res.ms : Math.round(performance.now() - t0);
+  const holders = res ? res.holders : 0;
   const failed = other ? ` ${other} ${other === 1 ? 'request' : 'requests'} failed for another reason.` : '';
   const box = (ok, icon, text) => `<div class="verdict ${ok ? 'ok' : 'bad'}"><i data-lucide="${icon}"></i><p>${text}</p></div>`;
   const v = $('#rVerdict');
   if (won === 1 && holders === 1) {
-    v.innerHTML = box(true, 'circle-check', `<b>No double claims.</b> ${esc(winner.volunteer)} got bundle #${bundleId}. ${lost} others were told "Too late". ${n} claims settled in ${ms} ms.${failed}`);
-    await fetch(`/api/runs/${winner.runId}/release`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ volunteer: winner.volunteer }) });
-    v.insertAdjacentHTML('beforeend', `<p class="text-sm text-mute mt-2">The test claim was returned, so bundle #${bundleId} is waiting for pickup again.</p>`);
+    v.innerHTML = box(true, 'circle-check', `<b>No double claims.</b> ${esc(winner.volunteer)} got bundle #${bundleId}. ${lost} others were told "Too late". ${n} claims settled in ${ms} ms.${failed}<span class="block mt-1">The test claim was returned, so bundle #${bundleId} is waiting for pickup again.</span>`);
   } else if (won === 0) {
+
     v.innerHTML = box(false, 'circle-alert', `Nobody got bundle #${bundleId}: it was already taken before the race started.${failed}`);
   } else {
     v.innerHTML = box(false, 'circle-alert', `<b>Double claim.</b> ${won} volunteers were told they got bundle #${bundleId}, and it has ${holders} active runs.${failed}`);
@@ -765,13 +1421,258 @@ async function race(bundleId, n) {
   await load();
 }
 
+// ---------- map ----------
+// One Leaflet map, made once and moved into the view's #mapSlot after each render, so live updates never
+// rebuild it. Gold: collection points with bundles waiting. Navy: shelters. Lines: volunteers on the road.
+const km = (a, b) => {
+  if (!a || !b || a.lat == null || b.lat == null) return null;
+  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(h));
+};
+const fmtKm = d => d == null ? '' : d < 1 ? `${Math.round(d * 1000 / 50) * 50} m` : `${d.toFixed(1)} km`;
+const pointAt = p => S.bundles.find(b => b.point === p && b.lat != null);
+const shelterAt = id => S.shelters.find(s => s.id === id && s.lat != null);
+const runKm = r => km(pointAt(r.point), shelterAt(r.shelterId));
+let mapEl = null, map = null, mapLayer = null, mapFitKey = null, pinning = null;
+const TILES = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', ATTR = '&copy; OpenStreetMap contributors';
+// How many to take with one tap on Claim: what the neediest shelter still needs (after what is already on the
+// way), up to what is waiting. The server works it out the same way; this is the number on the button.
+function takeQty(b) {
+  const rem = Math.max(0, ...S.shelters.map(s => s.needs[b.type].qty - s.needs[b.type].onTheWay));
+  return rem > 0 ? Math.min(b.qty, rem) : b.qty;
+}
+// Places with no spot on the map yet: a route to or from them cannot be drawn.
+function placeless() {
+  const pts = [...new Set(S.bundles.filter(b => b.lat == null).map(b => b.point))].map(p => ({ key: 'p:' + p, kind: 'point', name: p, label: p }));
+  const shs = openShelters().filter(s => s.lat == null).map(s => ({ key: 's:' + s.id, kind: 'shelter', id: s.id, label: s.name }));
+  return [...pts, ...shs];
+}
+function mapPanel(title, sub) {
+  let extra = '';
+  const mine = role === 'volunteer' ? myRun() : null;
+  if (mine) {
+    const missing = [!pointAt(mine.point) && mine.point, mine.shelterId != null && !shelterAt(mine.shelterId) && mine.shelterName].filter(Boolean);
+    if (missing.length) extra = `<p class="placeless">Your route can't be drawn yet: ${missing.map(esc).join(' and ')} ${missing.length > 1 ? 'have' : 'has'} no spot on the map. A coordinator can place ${missing.length > 1 ? 'them' : 'it'}.</p>`;
+  } else if (role === 'coordinator' && isCoordinator()) {
+    const list = placeless();
+    if (list.length) extra = `<div class="placeless pinbar ${pinning ? 'is-on' : ''}"><p>${pinning ? `<i data-lucide="crosshair"></i>Tap the map where <b>${esc(list.find(x => x.key === pinning.key)?.label || '')}</b> is.` : '<i data-lucide="map-pin-off"></i>Not on the map yet. Pick one, then tap the map:'}</p>
+      <div class="pinlist">${list.map(x => `<button type="button" data-act="pin" data-key="${esc(x.key)}" data-kind="${x.kind}" data-id="${x.id || ''}" data-name="${esc(x.name || '')}" aria-pressed="${pinning && pinning.key === x.key}">${esc(x.label)}</button>`).join('')}</div></div>`;
+    else pinning = null;
+  }
+  return `<section class="panel mappanel"><div class="panel-head"><div class="ph-row"><h2><i data-lucide="map" class="ph-ico"></i>${title}</h2></div><p>${sub}</p></div>
+    <div class="maplegend"><span><i class="lg-pick"></i>Pickups</span><span><i class="lg-shel"></i>Shelters</span><span><i class="lg-urg"></i>Urgent shelter</span><span><i class="lg-road"></i>On the road</span>${mine ? '<span><i class="lg-mine"></i>Your route</span>' : ''}</div>
+    ${extra}<div id="mapSlot" class="${pinning ? 'is-pinning' : ''}"></div></section>`;
+}
+// Road routes from the free public OSRM server, kept per pickup/drop-off pair. Until a route arrives,
+// or if routing fails, the line is drawn straight; the map redraws itself once a route comes back.
+const ROUTES = (() => { try { return JSON.parse(sessionStorage.getItem('br-routes') || '{}'); } catch { return {}; } })();
+const routing = new Set();
+function roadRoute(a, b) {
+  const straight = [[a.lat, a.lon], [b.lat, b.lon]];
+  const key = [a.lat, a.lon, b.lat, b.lon].map(n => (+n).toFixed(5)).join(',');
+  if (Array.isArray(ROUTES[key])) return ROUTES[key];
+  if (ROUTES[key] === 'fail' || routing.has(key)) return straight;
+  routing.add(key);
+  const ctl = new AbortController(); setTimeout(() => ctl.abort(), 8000);
+  fetch(`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson`, { signal: ctl.signal })
+    .then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(d => {
+      const c = d.routes && d.routes[0] && d.routes[0].geometry.coordinates;
+      if (!c || c.length < 2) throw new Error('no route');
+      ROUTES[key] = [straight[0], ...c.map(([lon, lat]) => [lat, lon]), straight[1]];
+      try { sessionStorage.setItem('br-routes', JSON.stringify(ROUTES)); } catch {}
+    })
+    .catch(() => { ROUTES[key] = 'fail'; setTimeout(() => { if (ROUTES[key] === 'fail') delete ROUTES[key]; }, 60000); })
+    .finally(() => { routing.delete(key); if (Array.isArray(ROUTES[key])) { if (role === 'volunteer') mapFitKey = null; syncMap(); } });
+  return straight;
+}
+
+function syncMap() {
+  const slot = $('#mapSlot');
+  if (!slot || !window.L) return;
+  if (!mapEl) {
+    mapEl = document.createElement('div'); mapEl.className = 'mapbox';
+    slot.appendChild(mapEl);
+    map = L.map(mapEl, { scrollWheelZoom: true, wheelPxPerZoomLevel: 90 }).setView([28.63, 77.22], 12);
+    L.tileLayer(TILES, { maxZoom: 18, attribution: ATTR }).addTo(map);
+    mapLayer = L.layerGroup().addTo(map);
+    map.on('click', async e => {
+      if (!pinning || role !== 'coordinator') return;
+      const p = pinning; pinning = null;
+      const r = await api('PUT', '/places', { kind: p.kind, id: p.id, name: p.name, lat: +e.latlng.lat.toFixed(5), lon: +e.latlng.lng.toFixed(5) });
+      if (r) say('Placed on the map.');
+      await load();
+    });
+  } else slot.appendChild(mapEl);
+  mapEl.style.cursor = pinning ? 'crosshair' : '';
+  setTimeout(() => map.invalidateSize(), 0);
+  mapLayer.clearLayers();
+  const pts = new Map();
+  for (const b of S.bundles) if (b.lat != null) {
+    const p = pts.get(b.point) || { lat: b.lat, lon: b.lon, waiting: [] };
+    if (b.status === 'AVAILABLE') p.waiting.push(`${b.qty} ${LABEL[b.type]}`);
+    pts.set(b.point, p);
+  }
+  const all = [];
+  const mine = role === 'volunteer' ? myRun() : null;
+  for (const [nm, p] of pts) {
+    all.push([p.lat, p.lon]);
+    L.circleMarker([p.lat, p.lon], { radius: 9, color: '#8F5300', weight: 2, fillColor: '#F4A51C', fillOpacity: p.waiting.length ? .95 : .35 })
+      .bindPopup(`<b>${esc(nm)}</b><br>${p.waiting.length ? 'Waiting: ' + esc(p.waiting.join(', ')) : 'Nothing waiting'}`).addTo(mapLayer);
+  }
+  for (const s of openShelters()) if (s.lat != null) {
+    all.push([s.lat, s.lon]);
+    const needs = ['blankets', 'jackets'].filter(t => s.needs[t].qty > 0).map(t => `${s.needs[t].qty} ${t}`);
+    L.circleMarker([s.lat, s.lon], { radius: 10, color: '#17213A', weight: 2, fillColor: s.urgent ? '#B8361F' : '#22304F', fillOpacity: .95 })
+      .bindPopup(`<b>${esc(s.name)}</b>${s.urgent ? ' (urgent)' : ''}<br>${needs.length ? 'Needs ' + esc(needs.join(' and ')) : 'Covered'}`).addTo(mapLayer);
+  }
+  for (const r of S.runs) {
+    const a = pointAt(r.point), b = shelterAt(r.shelterId);
+    if (!a || !b) continue;
+    const isMe = mine && mine.id === r.id;
+    L.polyline(roadRoute(a, b), { color: isMe ? '#F4A51C' : '#2F7A57', weight: isMe ? 6 : 3, dashArray: isMe ? null : '6 6' })
+      .bindPopup(`${esc(r.volunteer)}: ${r.qty} ${LABEL[r.type]}<br>${esc(r.point)} → ${esc(r.shelterName)} (${fmtKm(runKm(r))})`).addTo(mapLayer);
+    if (isMe) {
+      L.marker([a.lat, a.lon], { title: 'Pick up here' }).bindTooltip('Pick up: ' + esc(r.point), { permanent: true, direction: 'top', className: 'br-route-label' }).addTo(mapLayer);
+      L.marker([b.lat, b.lon], { title: 'Drop off here' }).bindTooltip('Drop off: ' + esc(r.shelterName), { permanent: true, direction: 'top', className: 'br-route-label' }).addTo(mapLayer);
+    }
+  }
+  // Fit to everything once, then to my route when I get one; after that leave the view to the person.
+  const target = mine && pointAt(mine.point) && shelterAt(mine.shelterId)
+    ? roadRoute(pointAt(mine.point), shelterAt(mine.shelterId)) : all;
+  const key = mine && target !== all ? 'run' + mine.id + ':' + mine.shelterId : 'all';
+  if (target.length && key !== mapFitKey) { mapFitKey = key; map.fitBounds(target, { padding: [40, 40], maxZoom: 15 }); }
+}
+// The small map in the donation and shelter forms: tap to set where the place is. Known places are shown faintly.
+const pickers = new WeakMap();
+function pickMap(el) {
+  if (!window.L) return;
+  let p = pickers.get(el);
+  if (!p) {
+    const m = L.map(el, { scrollWheelZoom: true, wheelPxPerZoomLevel: 90 }).setView([28.63, 77.22], 11);
+    L.tileLayer(TILES, { maxZoom: 18, attribution: ATTR }).addTo(m);
+    p = { m, known: L.layerGroup().addTo(m), pin: null };
+    m.on('click', e => setPin(el.closest('form'), e.latlng.lat, e.latlng.lng, 'Pinned where you tapped.'));
+    pickers.set(el, p);
+  }
+  p.m.invalidateSize();
+  p.known.clearLayers();
+  const spots = [];
+  for (const b of S.bundles) if (b.lat != null) spots.push([b.lat, b.lon, b.point]);
+  for (const s of S.shelters) if (s.lat != null) spots.push([s.lat, s.lon, s.name]);
+  for (const [la, lo, nm] of spots) L.circleMarker([la, lo], { radius: 5, color: '#5A6378', weight: 1, fillOpacity: .4 }).bindTooltip(esc(nm)).addTo(p.known);
+  if (!p.pin && spots.length) p.m.fitBounds(spots.map(s => [s[0], s[1]]), { padding: [20, 20], maxZoom: 14 });
+}
+function setPin(f, lat, lon, msg) {
+  const el = f.querySelector('[data-pickmap]'), p = el && pickers.get(el);
+  f.elements.lat.value = (+lat).toFixed(5); f.elements.lon.value = (+lon).toFixed(5);
+  f.querySelector('[data-locnote]').textContent = msg;
+  if (p) {
+    if (p.pin) p.pin.setLatLng([lat, lon]); else p.pin = L.marker([lat, lon]).addTo(p.m);
+    p.m.setView([lat, lon], Math.max(p.m.getZoom(), 14));
+  }
+}
+function resetForm(f) {
+  f.reset();
+  f.elements.lat.value = ''; f.elements.lon.value = '';
+  const el = f.querySelector('[data-pickmap]'), p = el && pickers.get(el);
+  if (p && p.pin) { p.pin.remove(); p.pin = null; }
+}
+// "Use my location" in the donation and shelter forms.
+function locate(btn) {
+  const f = btn.closest('form'), note = f.querySelector('[data-locnote]');
+  if (!navigator.geolocation) { note.textContent = 'This browser cannot share a location. Tap the map instead.'; return; }
+  note.textContent = 'Finding you…';
+  navigator.geolocation.getCurrentPosition(p => setPin(f, p.coords.latitude, p.coords.longitude, 'Pinned at your location.'),
+    () => { note.textContent = 'Location not shared. Tap the map instead.'; }, { timeout: 10000 });
+}
+// ---------- claim deadline ----------
+function deadline(r) {
+  if (!r.expiresAt) return '';
+  return `<span class="deadline" data-deadline="${esc(r.expiresAt)}"><i data-lucide="timer"></i><span></span></span>`;
+}
+function paintDeadline(el) {
+  const left = Math.round((Date.parse(el.dataset.deadline) - Date.now()) / 60000);
+  el.classList.toggle('soon', left <= 10);
+  el.lastElementChild.innerHTML = left > 0 ? `Deliver within <b>${left} min</b> or it goes back to the pool` : 'Time is up: going back to the pool';
+}
+
+// ---------- history (audit trail) ----------
+let auditItems = [], auditMore = false;
+const ACTION = { claim: 'Claimed', 'claim-rejected': 'Too late', deliver: 'Delivered', 'deliver-confirmed': 'Delivered anyway', release: 'Returned',
+  expire: 'Expired', reroute: 'Re-routed', alert: 'Alerted', 'set-need': 'Need changed', 'add-bundle': 'Donation logged', 'add-shelter': 'Shelter added',
+  reset: 'Reset', seed: 'Demo data' };
+// Tag colour for each kind of event in the history.
+const TONE = { claim: 'navy', reroute: 'navy', 'claim-rejected': 'brick', alert: 'brick', deliver: 'moss', 'deliver-confirmed': 'moss',
+  'add-bundle': 'moss', 'add-shelter': 'moss', 'set-need': 'gold', expire: 'amber', release: 'grey', reset: 'grey', seed: 'grey' };
+async function loadAudit(older) {
+  const before = older && auditItems.length ? `&before=${auditItems[auditItems.length - 1].id}` : '';
+  if (!older) { auditItems = []; $('#auditCount').textContent = ''; $('#auditRows').innerHTML = '<tr class="a-empty"><td colspan="4">Loading…</td></tr>'; }
+  try {
+    const r = await post(`/audit?limit=100${before}`, null, 'GET');
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    auditItems = auditItems.concat(d.items); auditMore = d.more;
+  } catch (x) { $('#auditRows').innerHTML = `<tr class="a-empty a-err"><td colspan="4">${esc(x.message || 'Could not load the history.')} Please try again.</td></tr>`; return; }
+  renderAudit();
+}
+function renderAudit() {
+  const f = $('#auditFilter').value;
+  const rows = auditItems.filter(a => !f || (a.action || '').startsWith(f));
+  $('#auditRows').innerHTML = rows.map(a => `<tr>
+      <td class="a-when num">${esc(new Date(a.ts).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</td>
+      <td class="a-who${a.actor ? '' : ' text-mute'}">${esc(a.actor || '–')}</td>
+      <td class="a-what"><span class="act-tag t-${TONE[a.action] || 'grey'}">${esc(ACTION[a.action] || a.kind)}</span></td>
+      <td class="a-msg">${esc(a.msg)}</td></tr>`).join('') || '<tr class="a-empty"><td colspan="4">Nothing here yet.</td></tr>';
+  $('#auditCount').textContent = rows.length ? `Showing ${rows.length} ${rows.length === 1 ? 'event' : 'events'}` : '';
+  $('#auditMore').style.display = auditMore ? '' : 'none';
+}
+function auditCsv() {
+  const cols = ['id', 'ts', 'action', 'actor', 'actorId', 'bundleId', 'runId', 'shelterId', 'from', 'to', 'msg'];
+  const cell = v => v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+  const csv = [cols.join(','), ...auditItems.map(a => cols.map(c => cell(a[c])).join(','))].join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = `blanket-run-history-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------- conflict demo: two volunteers, one bundle ----------
+async function duel() {
+  const b = S.bundles.find(x => x.status === 'AVAILABLE');
+  const out = $('#duelOut');
+  if (!b) { out.innerHTML = '<p class="text-mute">No bundle is waiting for pickup. Log a donation first.</p>'; return; }
+  $('#duelGo').disabled = true;
+  out.innerHTML = `<p class="shint mb-2">Both claim bundle #${b.id} (${b.qty} ${LABEL[b.type]} at ${esc(b.point)}) at the same moment…</p>
+    <div class="duel"><div class="duel-card" id="dA"><div class="duel-h"><b>Asha</b><i data-lucide="loader"></i></div><span>Pressing Claim</span></div>
+      <div class="duel-card" id="dB"><div class="duel-h"><b>Ben</b><i data-lucide="loader"></i></div><span>Pressing Claim</span></div></div>`;
+  lucide.createIcons();
+  const r = await api('POST', '/demo/race', { bundleId: b.id, names: ['Asha', 'Ben'] });
+  $('#duelGo').disabled = false;
+  if (!r) return;
+  r.results.forEach((x, i) => {
+    const card = $(i ? '#dB' : '#dA');
+    const won = x.outcome === 'won';
+    card.classList.add(won ? 'won' : 'lost');
+    card.querySelector('.duel-h').lastElementChild.outerHTML = `<i data-lucide="${won ? 'circle-check' : 'circle-x'}"></i>`;
+    card.lastElementChild.textContent = won ? 'Got it' : x.outcome === 'lost' ? `"${x.error}"` : x.error;
+  });
+  const ok = r.results.filter(x => x.outcome === 'won').length === 1 && r.holders === 1;
+  out.insertAdjacentHTML('beforeend', `<div class="verdict ${ok ? 'ok' : 'bad'} mt-3"><i data-lucide="${ok ? 'circle-check' : 'circle-alert'}"></i><p>${ok
+    ? `<b>No double claim.</b> One transaction won; the other was refused by the condition <code>status = AVAILABLE</code>. Settled in ${r.ms} ms. The test claim was returned.`
+    : `<b>Something is off:</b> ${r.holders} active runs for one bundle.`}</p></div>`);
+  lucide.createIcons();
+}
+
 // ---------- render ----------
 function syncSheets() {
   const pts = [...new Set(S.bundles.map(b => b.point))], key = pts.join('|');
   if (key === lastPts) return;
   lastPts = key;
   $('#pts').innerHTML = pts.map(p => `<option value="${esc(p)}">`).join('');
-  $('#pointChips').innerHTML = pts.map(p => `<button type="button" class="chip" data-act="chip" data-v="${esc(p)}">${esc(p)}</button>`).join('');
+  const cur = $('#dPoint').value.trim().toLowerCase();
+  $('#pointChips').innerHTML = pts.map(p => `<button type="button" class="pchip" data-act="chip" data-v="${esc(p)}" aria-pressed="${p.toLowerCase() === cur}">${esc(p)}</button>`).join('');
 }
 
 function countUp(el) {
@@ -796,8 +1697,32 @@ function growBar(el) {
 }
 
 function chrome() {                      // header bits that live outside #main
+  if (!isCoordinator()) role = 'volunteer';            // only coordinators get the coordinator view
+  $('#roles').style.display = isCoordinator() ? '' : 'none';
   $('#roles').dataset.on = role;
   document.querySelectorAll('.role').forEach(b => b.setAttribute('aria-selected', b.dataset.role === role));
+  if (AUTH) {
+    const u = me();
+    $('#nameBox').style.display = 'none';
+    $('#acctBox').style.display = u ? '' : 'none';
+    if (u && $('#acctBox').dataset.who !== u.id + u.coordinator) {
+      $('#acctBox').dataset.who = u.id + u.coordinator;
+      const chip = u.coordinator ? '<span class="rolechip">Coordinator</span>' : '';
+      // Wide screens: avatar, name, role and Sign out in a row. Phones: the avatar opens a small menu.
+      $('#acctBox').innerHTML = `
+        <div class="acct-wide"><span class="avatar" aria-hidden="true">${esc(initial(u.name))}</span><span class="acct-name">${esc(u.name)}</span>${chip}
+          <button type="button" data-act="signout" class="acct-out">Sign out</button></div>
+        <div class="acct-narrow">
+          <button type="button" data-act="acctmenu" class="acct-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu for ${esc(u.name)}"><span class="avatar">${esc(initial(u.name))}</span></button>
+          <div class="acct-menu" role="menu" hidden>
+            <div class="acct-menu-head"><span class="acct-name">${esc(u.name)}</span>${chip}</div>
+            <button type="button" role="menuitem" data-act="signout" class="acct-menu-item"><i data-lucide="log-out"></i>Sign out</button>
+          </div>
+        </div>`;
+      lucide.createIcons();
+    }
+    return;
+  }
   const showName = role === 'volunteer' && (name.trim() || document.activeElement === $('#name'));
   $('#nameBox').style.display = showName ? '' : 'none';
   $('#avatar').textContent = initial(name);
@@ -807,13 +1732,17 @@ function render() {
   if (!S) return;
   const ae = document.activeElement;
   if (busy || (ae && $('#main').contains(ae) && /INPUT|SELECT|TEXTAREA/.test(ae.tagName))) { pendingRender = true; return; } // do not wipe what someone is typing
+  if (AUTH && !me() && [...document.querySelectorAll('#main .authcard input')].some(i => i.value)) { pendingRender = true; return; }
   pendingRender = false;
   chrome();
+  $('#bands').innerHTML = coldBanner() + flow();
   $('#main').innerHTML = role === 'volunteer' ? volunteerView() : coordinatorView();
   syncSheets();
   syncRace();
   syncDemo();
+  syncMap();
   lucide.createIcons();
+  document.querySelectorAll('[data-deadline]').forEach(paintDeadline);
   document.querySelectorAll('[data-count]').forEach(countUp);
   document.querySelectorAll('[data-bar]').forEach(growBar);
   seen = new Set([...S.bundles.map(b => 'b' + b.id), ...S.activity.map(a => 'a' + a.id)]);
@@ -845,11 +1774,13 @@ async function deliver(d) {
   d.track.classList.add('is-done');
   const run = S.runs.find(r => r.id == d.id);
   lastDone = run ? { qty: run.qty, type: run.type, shelter: run.shelterName } : null;
-  const r = await api('POST', `/runs/${d.id}/deliver`, { volunteer: name.trim() });
-  if (!r) lastDone = null;
+  const r = await api('POST', `/runs/${d.id}/deliver`, { volunteer: name.trim() }, ['NEED_CHANGED']);
+  if (!r || r.failed) lastDone = null;
+  if (r && r.failed) { needChange = { runId: +d.id, ...r.failed }; say('This shelter now needs less. Choose what to do.', 'bad'); }
   busy = false;
   await load();
 }
+let needChange = null;   // the last NEED_CHANGED answer for my run: { runId, error, altName, ... }
 document.addEventListener('pointerdown', e => {
   const knob = e.target.closest('.slider-knob');
   if (!knob || busy) return;
@@ -884,18 +1815,54 @@ document.addEventListener('click', async e => {
   const { act, id } = el.dataset, v = { volunteer: name.trim() };
   if (act === 'claim') {
     const box = el.getBoundingClientRect();
-    const r = await api('POST', `/bundles/${id}/claim`, v);
+    const r = await api('POST', `/bundles/${id}/claim`, { ...v, qty: +el.dataset.qty || undefined });
     if (r) { spark(box.left + box.width / 2, box.top + box.height / 2); lastDone = null; wantTicket = true; await load(); }
   }
-  else if (act === 'reroute') { const r = await api('POST', `/runs/${id}/reroute`, v); if (r) say(`Re-routed. Head to ${el.dataset.alt}.`); }
+  else if (act === 'reroute') { const r = await api('POST', `/runs/${id}/reroute`, v); if (r) { needChange = null; say(`Re-routed. Head to ${el.dataset.alt}.`); await load(); } }
+  else if (act === 'deliver-anyway') {
+    const run = S.runs.find(r => r.id == id);
+    const r = await api('POST', `/runs/${id}/deliver`, { ...v, confirm: true });
+    needChange = null;
+    if (r) lastDone = run ? { qty: run.qty, type: run.type, shelter: run.shelterName } : null;
+    await load();
+  }
   else if (act === 'release') { const r = await api('POST', `/runs/${id}/release`, v); if (r) say('Bundle returned. Someone else can pick it up.'); }
   else if (act === 'need') await api('PUT', `/shelters/${id}/needs`, { type: el.dataset.type, qty: +el.dataset.to });
-  else if (act === 'reset' && confirm('Reset all demo data?')) { const r = await api('POST', '/reset'); if (r) say('Demo data reset.'); }
-  else if (act === 'open') { if (el.dataset.dlg === 'dlgDemo') { lastRaceKey = null; syncRace(); } $('#' + el.dataset.dlg).showModal(); }
+  else if (act === 'reset-ask') { $('#resetConfirm').hidden = false; $('#resetAsk').hidden = true; $('#resetConfirm .btn-line').focus(); }
+  else if (act === 'reset-cancel') { $('#resetConfirm').hidden = true; $('#resetAsk').hidden = false; $('#resetAsk').focus(); }
+  else if (act === 'reset' && !$('#resetConfirm').hidden) {
+    $('#resetConfirm').hidden = true; $('#resetAsk').hidden = false;
+    const r = await api('POST', '/reset'); if (r) say('Demo data reset.');
+  }
+  else if (act === 'open') {
+    if (el.dataset.dlg === 'dlgDemo') { lastRaceKey = null; syncRace(); $('#resetConfirm').hidden = true; $('#resetAsk').hidden = false; }
+    if (el.dataset.dlg === 'dlgAudit') loadAudit(false);
+    $('#' + el.dataset.dlg).showModal();
+    const pm = $('#' + el.dataset.dlg).querySelector('[data-pickmap]');
+    if (pm) setTimeout(() => pickMap(pm), 50);
+  }
   else if (act === 'wx-check') { el.disabled = true; const r = await api('POST', '/weather/check'); if (r) say('Forecast updated.'); }
   else if (act === 'wx-sim') { const v = el.dataset.v; await api('POST', '/weather/simulate', { lowC: v === '' ? null : +v }); }
   else if (act === 'close') el.closest('dialog').close();
-  else if (act === 'chip') { $('#dPoint').value = el.dataset.v; $('#dQty').focus(); }
+  else if (act === 'signout') { closeAcctMenu(); signOut(); say('Signed out.', 'info'); }
+  else if (act === 'peek') {
+    const i = el.previousElementSibling, show = i.type === 'password';
+    i.type = show ? 'text' : 'password';
+    el.setAttribute('aria-pressed', show); el.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    el.innerHTML = `<i data-lucide="${show ? 'eye-off' : 'eye'}"></i>`; lucide.createIcons({ nodes: [el] });
+  }
+  else if (act === 'acctmenu') {
+    const m = el.nextElementSibling, open = m.hidden;
+    m.hidden = !open; el.setAttribute('aria-expanded', open);
+    if (open) m.querySelector('[role=menuitem]').focus();
+  }
+  else if (act === 'authmode') { authMode = el.dataset.v; pendingRender = false; $('#main').innerHTML = volunteerView(); lucide.createIcons(); syncMap(); }
+  else if (act === 'locate') locate(el);
+  else if (act === 'pin') { pinning = pinning && pinning.key === el.dataset.key ? null : { key: el.dataset.key, kind: el.dataset.kind, id: el.dataset.id, name: el.dataset.name }; syncMap(); }
+  else if (act === 'duel') duel();
+  else if (act === 'audit-more') loadAudit(true);
+  else if (act === 'audit-csv') auditCsv();
+  else if (act === 'chip') { $('#dPoint').value = el.dataset.v; $('#dPoint').dispatchEvent(new Event('input', { bubbles: true })); $('#dBlankets').focus(); }
   else if (act === 'bump') {
     const i = $('#' + el.dataset.for);
     i.value = Math.min(+i.max || Infinity, Math.max(+i.min || 0, (+i.value || 0) + +el.dataset.step));
@@ -908,24 +1875,57 @@ document.addEventListener('change', async e => {
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, d = Object.fromEntries(new FormData(f));
+  if (f.id === 'nameForm' && AUTH) {
+    const btn = f.querySelector('button.btn-gold'), err = $('#authErr');
+    const bad = m => {
+      err.innerHTML = m ? `<i data-lucide="circle-alert"></i><span>${esc(m)}</span>` : '';
+      f.querySelectorAll('.tin').forEach(i => m ? i.setAttribute('aria-invalid', 'true') : i.removeAttribute('aria-invalid'));
+      if (m) lucide.createIcons({ nodes: [err] });
+    };
+    const miss = [...f.querySelectorAll('.tin')].find(i => !i.value.trim());
+    if (miss) { bad(miss.name === 'fullname' ? 'Enter your name.' : miss.name === 'email' ? 'Enter your email.' : 'Enter your password.'); miss.focus(); return; }
+    if (authMode === 'up' && d.password.length < 8) { bad('Use a password of 8 or more characters.'); return; }
+    btn.disabled = true; bad('');
+    try {
+      if (authMode === 'up') await signUp(String(d.fullname || '').trim().slice(0, 24), d.email.trim(), d.password);
+      else await signIn(d.email.trim(), d.password);
+      pendingRender = false; document.activeElement && document.activeElement.blur();
+      say(`Signed in as ${me().name}.`); return render();
+    } catch (x) { bad(x.message); btn.disabled = false; return; }
+  }
   if (f.id === 'nameForm') {
     name = String(d.n || '').trim().slice(0, 24); store.set('br-name', name); $('#name').value = name;
     document.activeElement && document.activeElement.blur();
     return render();
   }
   if (f.id === 'donateForm') {
+    const b = +d.blankets || 0, j = +d.jackets || 0;
+    if (!String(d.point || '').trim()) { say('Enter the collection point.', 'bad'); $('#dPoint').focus(); return; }
+    if (!b && !j) { say('Enter how many blankets or jackets came in.', 'bad'); return; }
     const r = await api('POST', '/bundles', d);
-    if (r) { say(`Added ${d.qty} ${d.type} at ${d.point.trim()}.`); f.reset(); f.closest('dialog').close(); }
+    if (r) {
+      say(`Logged ${[b && b + ' blankets', j && j + ' jackets'].filter(Boolean).join(' and ')} at ${d.point.trim()}.`);
+      resetForm(f); f.closest('dialog').close();
+    }
   }
   if (f.id === 'raceForm') return race(+d.bundle, Math.min(200, Math.max(2, +d.count || 50)));
   if (f.id === 'shelterForm') {
+    if (!String(d.name || '').trim()) { say('Enter a shelter name.', 'bad'); $('#sName').focus(); return; }
     d.urgent = !!d.urgent;
     const r = await api('POST', '/shelters', d);
-    if (r) { say(`Added ${d.name.trim()}.`); f.reset(); f.closest('dialog').close(); }
+    if (r) { say(r.updated ? `${r.name} is back on the list with its new needs.` : `Added ${d.name.trim()}.`); resetForm(f); f.closest('dialog').close(); }
   }
   if (pendingRender) render();
 });
 document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender) render(); }, 50));
+if (AUTH) name = me() ? me().name : '';
+$('#auditFilter').addEventListener('change', renderAudit);
+setInterval(() => document.querySelectorAll('[data-deadline]').forEach(paintDeadline), 15000);
+// Highlight the chip that matches what is typed in the collection point field.
+$('#dPoint').addEventListener('input', e => {
+  const v = e.target.value.trim().toLowerCase();
+  document.querySelectorAll('#pointChips .pchip').forEach(c => c.setAttribute('aria-pressed', c.dataset.v.toLowerCase() === v));
+});
 $('#name').value = name;
 $('#name').addEventListener('input', e => { name = e.target.value; store.set('br-name', name); $('#avatar').textContent = initial(name); });
 $('#name').addEventListener('change', () => { pendingRender = false; render(); });

@@ -98,6 +98,37 @@ const deleteTables = () => Promise.allSettled(Object.keys(TABLES).map(t => ddb.s
     assert.strictEqual(s.bundles.find(b => b.id === 3).status, 'AVAILABLE');
     console.log('ok  released bundle is claimable again');
 
+    // 7b. A need lowered mid-route: delivery is stopped with NEED_CHANGED and another shelter is offered.
+    //     10 jackets from Shiv Mandir go to Rain Basera (needs 12); the coordinator lowers it to 4 on the way.
+    assert.strictEqual((await call('POST', '/bundles/4/claim', { volunteer: 'Mira' })).status, 200);
+    s = await state();
+    const mira = s.runs.find(r => r.volunteer === 'Mira');
+    assert.strictEqual(mira.shelterName, 'Rain Basera');
+    await call('PUT', '/shelters/2/needs', { type: 'jackets', qty: 4 });
+    const stopped = await call('POST', `/runs/${mira.id}/deliver`, { volunteer: 'Mira' });
+    assert.strictEqual(stopped.status, 409);
+    assert.strictEqual(stopped.body.code, 'NEED_CHANGED');
+    assert.strictEqual(stopped.body.needNow, 4);
+    assert.strictEqual(stopped.body.altName, "Children's Home");
+    assert.strictEqual((await state()).shelters.find(x => x.id === 2).needs.jackets.qty, 4, 'a stopped delivery changes nothing');
+    //     Re-routed runs carry the new shelter's version, so the next delivery goes straight through.
+    assert.strictEqual((await call('POST', `/runs/${mira.id}/reroute`, { volunteer: 'Mira' })).status, 200);
+    assert.strictEqual((await call('POST', `/runs/${mira.id}/deliver`, { volunteer: 'Mira' })).status, 200);
+    s = await state();
+    assert.strictEqual(s.shelters.find(x => x.id === 3).needs.jackets.qty, 0);
+    //     "Deliver anyway" (confirm) after a change: bundle 5 (12 blankets) to Night Shelter, need lowered to 3.
+    await call('PUT', '/shelters/2/needs', { type: 'jackets', qty: 12 });
+    await call('PUT', '/shelters/1/needs', { type: 'blankets', qty: 12 });
+    assert.strictEqual((await call('POST', '/bundles/5/claim', { volunteer: 'Ravi' })).status, 200);
+    const ravi = (await state()).runs.find(r => r.volunteer === 'Ravi');
+    assert.strictEqual(ravi.shelterId, 1);
+    await call('PUT', '/shelters/1/needs', { type: 'blankets', qty: 3 });
+    assert.strictEqual((await call('POST', `/runs/${ravi.id}/deliver`, { volunteer: 'Ravi' })).body.code, 'NEED_CHANGED');
+    assert.strictEqual((await call('POST', `/runs/${ravi.id}/deliver`, { volunteer: 'Ravi', confirm: true })).status, 200);
+    assert.strictEqual((await state()).shelters.find(x => x.id === 1).needs.blankets.qty, 0);
+    await call('PUT', '/shelters/3/needs', { type: 'jackets', qty: 10 });   // back as the later tests expect
+    console.log('ok  need lowered mid-route -> delivery stopped, alternative offered; confirm delivers anyway');
+
     // 8. Input validation.
     assert.strictEqual((await call('POST', '/bundles', { point: '', type: 'blankets', qty: 5 })).status, 400);
     assert.strictEqual((await call('PUT', '/shelters/1/needs', { type: 'socks', qty: 5 })).status, 400);
@@ -112,6 +143,14 @@ const deleteTables = () => Promise.allSettled(Object.keys(TABLES).map(t => ddb.s
     assert.strictEqual(s.shelters.find(x => x.name === 'Covered Home').coldUrgent, false);
     assert(s.shelters.filter(x => x.name !== 'Covered Home').every(x => x.coldUrgent));
     assert(s.activity.some(a => a.msg.startsWith('Cold night ahead')));
+    // Adding a shelter with a name that already exists gives it new needs instead of a duplicate.
+    const nShelters = s.shelters.length;
+    await call('POST', '/shelters', { name: 'covered home', blankets: 7, jackets: 0 });
+    s = await state();
+    assert.strictEqual(s.shelters.length, nShelters);
+    assert.strictEqual(s.shelters.find(x => x.name === 'Covered Home').needs.blankets.qty, 7);
+    await call('POST', '/shelters', { name: 'Covered Home', blankets: 0, jackets: 0 });
+    console.log('ok  re-adding a shelter updates it');
     console.log('ok  cold night flags shelters that still need things');
 
     // 10. Routing stays need-first on a cold night: 6 jackets go to Rain Basera (needs 12),
@@ -131,6 +170,85 @@ const deleteTables = () => Promise.allSettled(Object.keys(TABLES).map(t => ddb.s
     assert.strictEqual((await call('POST', '/weather/simulate', { lowC: 'cold' })).status, 400);
     assert.strictEqual((await call('POST', '/weather/simulate', { lowC: '' })).status, 400);
     console.log('ok  stopping the simulation clears cold-night flags');
+
+    // 12. Claims expire: a claim not delivered in time goes back to the pool, and the volunteer may claim again.
+    assert.strictEqual((await call('POST', '/bundles/3/claim', { volunteer: 'Slow' })).status, 200);
+    s = await state();
+    const slow = s.runs.find(r => r.volunteer === 'Slow');
+    assert(slow.expiresAt && Date.parse(slow.expiresAt) > Date.now(), 'a claim carries its deadline');
+    assert.strictEqual(await store.expireRuns(Date.now()), 0, 'nothing expires early');
+    assert.strictEqual(await store.expireRuns(Date.now() + 2 * 3600e3), 1);
+    s = await state();
+    assert(!s.runs.some(r => r.volunteer === 'Slow'));
+    assert.strictEqual(s.bundles.find(b => b.id === 3).status, 'AVAILABLE');
+    assert.strictEqual((await call('POST', `/runs/${slow.id}/deliver`, { volunteer: 'Slow' })).status, 404, 'an expired run cannot be delivered');
+    assert.strictEqual((await call('POST', '/bundles/3/claim', { volunteer: 'Slow' })).status, 200, 'the lock went with it');
+    await call('POST', `/runs/${(await state()).runs.find(r => r.volunteer === 'Slow').id}/release`, { volunteer: 'Slow' });
+    console.log('ok  an expired claim goes back to the pool and frees the volunteer');
+
+    // 13. Audit trail: who did what, newest first, with the bundle, run and shelter; paged.
+    const hist = (await call('GET', '/audit?limit=200')).body.items;
+    const expiry = hist.find(a => a.action === 'expire');
+    assert(expiry && expiry.actor === 'Slow' && expiry.bundleId === 3 && expiry.runId === slow.id);
+    const edit = hist.find(a => a.action === 'set-need' && a.shelterId === 2 && a.to === 4);
+    assert(edit && edit.from === 12, 'a need change records before and after');
+    assert(hist.some(a => a.action === 'deliver-confirmed' && a.actor === 'Ravi'));
+    assert(hist.every((a, i) => !i || hist[i - 1].id > a.id), 'newest first');
+    const page2 = (await call('GET', `/audit?before=${hist[1].id}&limit=1`)).body.items;
+    assert.strictEqual(page2[0].id, hist[2].id);
+    console.log('ok  audit trail records actor, action and items, newest first');
+
+    // 14. Conflict demo: two named volunteers claim one bundle at once; one wins, the claim is returned after.
+    const duel = (await call('POST', '/demo/race', { bundleId: 3, names: ['Asha', 'Ben'] })).body;
+    assert.strictEqual(duel.results.filter(r => r.outcome === 'won').length, 1);
+    assert.strictEqual(duel.results.filter(r => r.outcome === 'lost').length, 1);
+    assert.strictEqual(duel.holders, 1);
+    assert.strictEqual((await state()).bundles.find(b => b.id === 3).status, 'AVAILABLE', 'the winner returned it');
+    console.log('ok  conflict demo: one of two simultaneous claims wins');
+
+    // 15. Roles: reading is open, volunteer routes need a signed-in user, coordinator routes need the group.
+    const core = require('./core');
+    const vol = { name: 'Vee', id: 'sub-vee', coordinator: false };
+    assert.strictEqual((await core.dispatch('GET', '/rev', {}, null)).status, 200);
+    assert.strictEqual((await core.dispatch('POST', '/bundles/1/claim', {}, null)).status, 401);
+    assert.strictEqual((await core.dispatch('PUT', '/shelters/1/needs', { type: 'jackets', qty: 1 }, vol)).status, 403);
+    assert.strictEqual((await core.dispatch('GET', '/audit', {}, vol)).status, 403);
+    const own = await core.dispatch('POST', '/bundles/3/claim', { volunteer: 'Someone Else' }, vol);
+    assert.strictEqual(own.status, 200);
+    s = await state();
+    const vee = s.runs.find(r => r.volunteerId === 'sub-vee');
+    assert.strictEqual(vee.volunteer, 'Vee', 'the claim is the signed-in user, not the name in the body');
+    assert.strictEqual((await core.dispatch('POST', `/runs/${vee.id}/release`, {}, { name: 'Vee', id: 'sub-other' })).status, 403,
+      'same name, different account: not yours');
+    assert.strictEqual((await core.dispatch('POST', `/runs/${vee.id}/release`, {}, vol)).status, 200);
+    console.log('ok  roles: open reads, signed-in volunteers, coordinator-only actions; runs belong to accounts');
+
+    // 16. Stock per collection point: donations of one type add up; one donation can bring both types;
+    // volunteers take part of the stock; a returned part goes back in.
+    const at = p => (await_s => await_s.bundles.filter(b => b.point === p));
+    assert.strictEqual((await call('POST', '/bundles', { point: 'Depot', jackets: 10 })).status, 200);
+    assert.strictEqual((await call('POST', '/bundles', { point: 'Depot', blankets: 4, jackets: 10 })).status, 200);
+    assert.strictEqual((await call('POST', '/bundles', { point: 'Depot', blankets: 0, jackets: 0 })).status, 400);
+    let depot = at('Depot')(await state());
+    const jl = depot.filter(b => b.type === 'jackets' && b.status === 'AVAILABLE');
+    assert.strictEqual(jl.length, 1, 'one jackets line at the place');
+    assert.strictEqual(jl[0].qty, 20, '10 + 10 jackets shown as 20');
+    assert.strictEqual(depot.find(b => b.type === 'blankets').qty, 4);
+    assert.strictEqual((await call('POST', `/bundles/${jl[0].id}/claim`, { volunteer: 'Part', qty: 6 })).status, 200);
+    depot = at('Depot')(await state());
+    assert.strictEqual(depot.find(b => b.type === 'jackets' && b.status === 'AVAILABLE').qty, 14, 'taking 6 leaves 14 waiting');
+    const part = (await state()).runs.find(r => r.volunteer === 'Part');
+    assert.strictEqual(part.qty, 6);
+    assert.strictEqual((await call('POST', `/bundles/${jl[0].id}/claim`, { volunteer: 'Greedy', qty: 15 })).status, 409, 'cannot take more than is left');
+    await call('POST', `/runs/${part.id}/release`, { volunteer: 'Part' });
+    depot = at('Depot')(await state());
+    assert.deepStrictEqual(depot.filter(b => b.type === 'jackets').map(b => [b.qty, b.status]), [[20, 'AVAILABLE']], 'returned jackets go back into the line');
+    // Two volunteers take 12 each from 20 at the same moment: only one can.
+    const pair = await Promise.all(['P1', 'P2'].map(n => call('POST', `/bundles/${jl[0].id}/claim`, { volunteer: n, qty: 12 })));
+    assert.deepStrictEqual(pair.map(r => r.status).sort(), [200, 409]);
+    depot = at('Depot')(await state());
+    assert.strictEqual(depot.find(b => b.type === 'jackets' && b.status === 'AVAILABLE').qty, 8, 'stock never counted twice');
+    console.log('ok  stock per place: donations add up, both types at once, partial claims, returns fold back');
 
     console.log('\nAll backend tests passed');
   } finally {
